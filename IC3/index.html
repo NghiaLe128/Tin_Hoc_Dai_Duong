@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IC3 - Đăng nhập</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Login Page -->
+  <div class="container" id="loginPage">
+    <h1>Đăng nhập</h1>
+    <form id="loginForm">
+      <div class="form-group">
+        <label for="code">Mã code</label>
+        <input type="text" id="code" name="code" required placeholder="Nhập mã code">
+      </div>
+      <div class="form-group">
+        <label for="fullName">Họ tên</label>
+        <input type="text" id="fullName" name="fullName" required placeholder="Nhập họ tên">
+      </div>
+      <div class="form-group">
+        <label for="class">Lớp</label>
+        <input type="text" id="class" name="class" required placeholder="Nhập lớp">
+      </div>
+      <div class="form-group">
+        <label for="school">Trường</label>
+        <input type="text" id="school" name="school" required placeholder="Nhập trường">
+      </div>
+      <button type="submit" id="loginBtn">Đăng nhập</button>
+    </form>
+    <p id="message"></p>
+  </div>
+
+  <!-- Home Page -->
+  <div class="home-container" id="homePage" style="display: none;">
+    <div class="home-header">
+      <div class="user-info">
+        <h2 id="welcomeMessage">Chào mừng!</h2>
+        <p id="userDetails"></p>
+      </div>
+      <button id="logoutBtn" class="logout-btn">Đăng xuất</button>
+    </div>
+    
+    <div class="levels-section">
+      <h3>Chọn trình độ IC3 GS6</h3>
+      <div class="levels-grid">
+        <div class="level-card" data-level="1">
+          <div class="level-icon">📚</div>
+          <h4>Level 1</h4>
+          <p>Cơ bản</p>
+          <button class="level-btn">Bắt đầu</button>
+        </div>
+        <div class="level-card" data-level="2">
+          <div class="level-icon">💻</div>
+          <h4>Level 2</h4>
+          <p>Trung cấp</p>
+          <button class="level-btn">Bắt đầu</button>
+        </div>
+        <div class="level-card" data-level="3">
+          <div class="level-icon">🎯</div>
+          <h4>Level 3</h4>
+          <p>Nâng cao</p>
+          <button class="level-btn">Bắt đầu</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Options Modal -->
+  <div class="modal-overlay" id="optionsModal" style="display: none;">
+    <div class="modal-container">
+      <div class="modal-header">
+        <h3 id="modalTitle">Chọn hoạt động</h3>
+        <button class="close-btn" id="closeModal">&times;</button>
+      </div>
+      <div class="modal-content">
+        <p id="modalDescription">Chọn một trong các hoạt động dưới đây:</p>
+        <div class="options-grid">
+          <div class="option-card" data-option="training">
+            <div class="option-icon">📖</div>
+            <h4>Training</h4>
+            <p>Học tập và luyện tập với các bài hướng dẫn chi tiết</p>
+            <button class="option-btn">Bắt đầu học</button>
+          </div>
+          <div class="option-card" data-option="testing">
+            <div class="option-icon">📝</div>
+            <h4>Testing</h4>
+            <p>Kiểm tra kiến thức với các bài tập theo chủ đề</p>
+            <button class="option-btn">Bắt đầu kiểm tra</button>
+          </div>
+          <div class="option-card" data-option="practice">
+            <div class="option-icon">🎯</div>
+            <h4>Thi thử 45 câu</h4>
+            <p>Làm bài thi thử đầy đủ 45 câu hỏi như thi thật</p>
+            <button class="option-btn">Bắt đầu thi thử</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quiz Selection Modal -->
+  <div class="modal-overlay" id="quizSelectionModal" style="display: none;">
+    <div class="modal-container">
+      <div class="modal-header">
+        <h3 id="quizSelectionTitle">Chọn bộ câu hỏi</h3>
+        <button class="close-btn" id="closeQuizSelection">&times;</button>
+      </div>
+      <div class="modal-content">
+        <p id="quizSelectionDescription">Chọn một bộ câu hỏi để bắt đầu:</p>
+        <div class="quiz-list" id="quizList">
+          <!-- Quiz items will be dynamically added here -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quiz Interface -->
+  <div class="quiz-container" id="quizContainer" style="display: none;">
+    <div class="quiz-header">
+      <div class="quiz-info">
+        <h3 id="quizTitle">Quiz Title</h3>
+      </div>
+      <div class="quiz-progress">
+        <span id="questionCounter">Câu 1/10</span>
+        <div class="progress-bar">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+      </div>
+      <div class="quiz-header-buttons">
+        <button class="quit-btn" id="quitQuiz" title="Thoát khỏi bài làm">Thoát</button>
+      </div>
+    </div>
+    
+    <div class="quiz-content">
+      <div class="quiz-toc-wrapper">
+        <button class="toc-btn toc-btn-card" id="tableOfContentsBtn" title="Mục lục">📋 Mục lục</button>
+      </div>
+      <div class="quiz-main">
+        <div class="question-container" id="questionContainer">
+          <!-- Question will be dynamically loaded here -->
+        </div>
+      </div>
+      
+      <div class="quiz-actions">
+        <button class="submit-btn" id="submitAnswer">Nộp bài</button>
+        <button class="next-btn" id="nextQuestion" style="display: none;">Tiếp theo</button>
+        <button class="prev-btn" id="prevQuestion" style="display: none;">Lùi</button>
+        <button class="restart-btn" id="restartQuiz" style="display: none;">Làm lại</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Confirmation Modal -->
+  <div class="modal-overlay" id="confirmationModal" style="display: none;">
+    <div class="confirmation-modal">
+      <div class="confirmation-icon" id="confirmationIcon">⚠️</div>
+      <h3 id="confirmationTitle">Xác nhận</h3>
+      <p id="confirmationMessage">Bạn có chắc chắn muốn thực hiện hành động này?</p>
+      <div class="confirmation-actions">
+        <button class="confirmation-btn cancel-btn" id="cancelConfirmation">Hủy</button>
+        <button class="confirmation-btn confirm-btn" id="confirmConfirmation">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Alert Modal -->
+  <div class="modal-overlay" id="alertModal" style="display: none;">
+    <div class="alert-modal">
+      <div class="alert-icon" id="alertIcon">ℹ️</div>
+      <h3 id="alertTitle">Thông báo</h3>
+      <p id="alertMessage">Thông báo</p>
+      <button class="alert-btn" id="closeAlert">Đóng</button>
+    </div>
+  </div>
+
+  <!-- Table of Contents Modal -->
+  <div class="modal-overlay" id="tableOfContentsModal" style="display: none;">
+    <div class="modal-container toc-modal">
+      <div class="modal-header">
+        <h3>📋 Mục lục câu hỏi</h3>
+        <button class="close-btn" id="closeTableOfContents">&times;</button>
+      </div>
+      <div class="modal-content">
+        <div class="toc-stats-container">
+          <div class="toc-stat-card">
+            <div class="toc-stat-icon">📊</div>
+            <div class="toc-stat-info">
+              <span class="toc-stat-label">Tổng số câu</span>
+              <span class="toc-stat-value" id="tocTotalQuestions">0</span>
+            </div>
+          </div>
+          <div class="toc-stat-card answered">
+            <div class="toc-stat-icon">✅</div>
+            <div class="toc-stat-info">
+              <span class="toc-stat-label">Đã làm</span>
+              <span class="toc-stat-value" id="tocAnsweredQuestions">0</span>
+            </div>
+          </div>
+          <div class="toc-stat-card unanswered">
+            <div class="toc-stat-icon">⏳</div>
+            <div class="toc-stat-info">
+              <span class="toc-stat-label">Chưa làm</span>
+              <span class="toc-stat-value" id="tocUnansweredQuestions">0</span>
+            </div>
+          </div>
+        </div>
+        <div class="toc-filter-section">
+          <label class="toc-filter-checkbox" for="tocFilterUnanswered">
+            <input type="checkbox" id="tocFilterUnanswered">
+            <span class="checkbox-custom"></span>
+            <span class="filter-content">
+              <span class="filter-icon">🔍</span>
+              <span class="filter-text">
+                <span class="text-unchecked">Chỉ hiện câu chưa làm</span>
+                <span class="text-checked">Hiện tất cả câu hỏi</span>
+              </span>
+              <span class="filter-badge" id="tocUnansweredBadge">0</span>
+            </span>
+          </label>
+        </div>
+        <div class="toc-list" id="tocQuestionList">
+          <!-- Question list will be dynamically added here -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Review Modal -->
+  <div class="modal-overlay" id="reviewModal" style="display: none;">
+    <div class="modal-container" style="max-width: 900px; max-height: 90vh; overflow-y: auto;">
+      <div class="modal-header">
+        <h3 id="reviewModalTitle">📝 Xem lại bài làm</h3>
+        <button class="close-btn" id="closeReviewModal">&times;</button>
+      </div>
+      <div class="modal-content">
+        <div class="review-filter-section">
+          <label class="review-filter-checkbox" for="reviewFilterIncorrect">
+            <input type="checkbox" id="reviewFilterIncorrect">
+            <span class="checkbox-custom"></span>
+            <span class="filter-content">
+              <span class="filter-icon">❌</span>
+              <span class="filter-text">
+                <span class="text-unchecked">Chỉ hiện câu sai</span>
+                <span class="text-checked">Hiện tất cả câu hỏi</span>
+              </span>
+              <span class="filter-badge" id="reviewIncorrectBadge">0</span>
+            </span>
+          </label>
+        </div>
+        <div id="reviewModalContent">
+          <!-- Review content will be dynamically added here -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="auth.js"></script>
+  <script src="modal.js"></script>
+  <script src="quiz.js"></script>
+</body>
+</html>
