@@ -92,6 +92,11 @@ class ModalManager {
 
   setSelectedLevel(level) {
     this.selectedLevel = level;
+    // Also update quiz manager's selected level and reload data
+    if (window.quizManager) {
+      window.quizManager.selectedLevel = level;
+      window.quizManager.loadQuizData(level);
+    }
   }
 
   showQuizSelection(quizzes, mode) {

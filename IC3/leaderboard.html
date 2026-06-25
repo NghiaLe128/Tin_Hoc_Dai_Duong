@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bảng Xếp Hạng - IC3</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 2rem;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 2rem;
+            color: white;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+
+        .filters {
+            background: white;
+            border-radius: 16px;
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+            display: flex;
+            gap: 1.5rem;
+            flex-wrap: wrap;
+            align-items: center;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .filter-group {
+            flex: 1;
+            min-width: 180px;
+            max-width: 300px;
+        }
+
+        .filter-group label {
+            display: block;
+            font-weight: 600;
+            color: #374151;
+            margin-bottom: 0.5rem;
+            font-size: 0.9rem;
+        }
+
+        .filter-group select {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 1rem;
+            background: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .filter-group select:hover {
+            border-color: #667eea;
+        }
+
+        .filter-group select:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .search-group {
+            flex: 2;
+            min-width: 250px;
+        }
+
+        .search-group input {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 2px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 1rem;
+            background: white;
+            transition: all 0.3s ease;
+        }
+
+        .search-group input:hover {
+            border-color: #667eea;
+        }
+
+        .search-group input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .reset-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .reset-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .leaderboard-card {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .leaderboard-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 1.5rem 2rem;
+            color: white;
+        }
+
+        .leaderboard-header h2 {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .stats {
+            display: flex;
+            gap: 2rem;
+            margin-top: 0.5rem;
+        }
+
+        .stat-item {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+
+        .stat-item strong {
+            font-weight: 700;
+        }
+
+        .table-container {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        thead {
+            background: #f8fafc;
+        }
+
+        th {
+            padding: 1rem 1.5rem;
+            text-align: left;
+            font-weight: 600;
+            color: #374151;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            border-bottom: 2px solid #e5e7eb;
+        }
+
+        td {
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid #e5e7eb;
+            color: #374151;
+        }
+
+        tr:hover {
+            background: #f8fafc;
+        }
+
+        .rank {
+            font-weight: 700;
+            font-size: 1.1rem;
+            width: 80px;
+        }
+
+        .rank-1 {
+            color: #fbbf24;
+            font-size: 1.3rem;
+        }
+
+        .rank-2 {
+            color: #9ca3af;
+            font-size: 1.2rem;
+        }
+
+        .rank-3 {
+            color: #b45309;
+            font-size: 1.2rem;
+        }
+
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .avatar {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 700;
+            font-size: 1.2rem;
+        }
+
+        .user-details {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .user-name {
+            font-weight: 600;
+            color: #1f2937;
+        }
+
+        .user-level {
+            font-size: 0.85rem;
+            color: #6b7280;
+        }
+
+        .score {
+            font-weight: 700;
+            font-size: 1.2rem;
+            color: #10b981;
+        }
+
+        .mode-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .mode-training {
+            background: #dbeafe;
+            color: #1e40af;
+        }
+
+        .mode-testing {
+            background: #fce7f3;
+            color: #9d174d;
+        }
+
+        .mode-combined {
+            background: #d1fae5;
+            color: #065f46;
+        }
+
+        .level-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .date {
+            color: #6b7280;
+            font-size: 0.9rem;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 4rem 2rem;
+            color: #6b7280;
+        }
+
+        .empty-state svg {
+            width: 64px;
+            height: 64px;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+
+        .empty-state p {
+            font-size: 1.1rem;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 4rem 2rem;
+        }
+
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #e5e7eb;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1rem;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .loading p {
+            color: #6b7280;
+            font-size: 1.1rem;
+        }
+
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+            margin-top: 1.5rem;
+            padding: 1rem;
+        }
+
+        .pagination button {
+            background: white;
+            border: 1px solid #e5e7eb;
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            color: #374151;
+            transition: all 0.2s ease;
+        }
+
+        .pagination button:hover:not(:disabled) {
+            background: #f3f4f6;
+            border-color: #d1d5db;
+        }
+
+        .pagination button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .pagination button.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-color: transparent;
+        }
+
+        .pagination-info {
+            color: #6b7280;
+            font-size: 0.9rem;
+            margin: 0 1rem;
+        }
+
+        @media (max-width: 768px) {
+            body {
+                padding: 1rem;
+            }
+
+            .header h1 {
+                font-size: 1.8rem;
+            }
+
+            .filters {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .filter-group {
+                min-width: 100%;
+            }
+
+            .reset-btn {
+                width: 100%;
+            }
+
+            th, td {
+                padding: 0.75rem 1rem;
+                font-size: 0.9rem;
+            }
+
+            .avatar {
+                width: 40px;
+                height: 40px;
+                font-size: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏆 Bảng Xếp Hạng</h1>
+            <p>Xem thành tích của tất cả người dùng</p>
+        </div>
+
+        <div class="filters">
+            <div class="filter-group search-group">
+                <label for="searchInput">Tìm kiếm</label>
+                <input type="text" id="searchInput" placeholder="Nhập tên người dùng..." />
+            </div>
+
+            <div class="filter-group">
+                <label for="ic3LevelFilter">Level IC3</label>
+                <select id="ic3LevelFilter">
+                    <option value="all">Tất cả</option>
+                    <option value="1">Level 1 - Cơ bản</option>
+                    <option value="2">Level 2 - Trung cấp</option>
+                    <option value="3">Level 3 - Nâng cao</option>
+                </select>
+            </div>
+
+            <div class="filter-group">
+                <label for="levelFilter">Bộ Ôn Tập</label>
+                <select id="levelFilter">
+                    <option value="all">Tất cả</option>
+                    <option value="1">Bộ ôn tập 1</option>
+                    <option value="2">Bộ ôn tập 2</option>
+                    <option value="3">Bộ ôn tập 3</option>
+                    <option value="4">Bộ ôn tập 4</option>
+                    <option value="5">Bộ ôn tập 5</option>
+                </select>
+            </div>
+
+            <div class="filter-group">
+                <label for="modeFilter">Chế Độ</label>
+                <select id="modeFilter">
+                    <option value="all">Tất cả</option>
+                    <option value="training">Training</option>
+                    <option value="testing">Testing</option>
+                    <option value="practice">Thi thử</option>
+                </select>
+            </div>
+
+            <button class="reset-btn" onclick="resetFilters()">🔄 Reset</button>
+        </div>
+
+        <div class="leaderboard-card">
+            <div class="leaderboard-header">
+                <h2 id="leaderboardTitle">Bảng Xếp Hạng</h2>
+                <div class="stats">
+                    <div class="stat-item">Tổng số người: <strong id="totalUsers">0</strong></div>
+                    <div class="stat-item">Điểm trung bình: <strong id="avgScore">0%</strong></div>
+                </div>
+            </div>
+
+            <div class="table-container">
+                <table id="leaderboardTable">
+                    <thead>
+                        <tr>
+                            <th>Hạng</th>
+                            <th>Người dùng</th>
+                            <th>Lớp</th>
+                            <th>Trường</th>
+                            <th>Level IC3</th>
+                            <th>Bộ ôn tập</th>
+                            <th>Chế độ</th>
+                            <th>Điểm số</th>
+                            <th>Thời gian</th>
+                            <th>Ngày làm</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leaderboardBody">
+                        <!-- Data will be populated here -->
+                    </tbody>
+                    <tbody id="loadingBody">
+                        <tr>
+                            <td colspan="10">
+                                <div class="loading">
+                                    <div class="loading-spinner"></div>
+                                    <p>Đang tải dữ liệu...</p>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="pagination" id="pagination">
+                <button id="prevBtn" onclick="prevPage()">← Trước</button>
+                <span class="pagination-info" id="paginationInfo">Trang 1 / 1</span>
+                <button id="nextBtn" onclick="nextPage()">Tiếp →</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let leaderboardData = [];
+        let filteredData = [];
+        let currentPage = 1;
+        const itemsPerPage = 5;
+
+        // Fetch data from backend API
+        async function fetchLeaderboardData() {
+            // Show loading state
+            document.getElementById('leaderboardBody').style.display = 'none';
+            document.getElementById('loadingBody').style.display = 'table-row-group';
+
+            try {
+                const response = await fetch('http://localhost:3000/api/results');
+                const results = await response.json();
+
+                // Map backend data to frontend format
+                leaderboardData = results.map((result, index) => ({
+                    id: result._id || index + 1,
+                    name: result.studentName,
+                    class: result.class || '',
+                    school: result.school || '',
+                    ic3Level: result.ic3Level || 1,
+                    level: result.level || 1,
+                    mode: result.typeExam ? result.typeExam.toLowerCase() : 'training',
+                    score: result.score,
+                    time: result.time || '0:00',
+                    date: result.createdAt ? new Date(result.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]
+                }));
+
+                filteredData = [...leaderboardData];
+                filterData();
+
+                // Hide loading state
+                document.getElementById('loadingBody').style.display = 'none';
+                document.getElementById('leaderboardBody').style.display = 'table-row-group';
+            } catch (error) {
+                console.error('Error fetching leaderboard data:', error);
+                // Show error state
+                document.getElementById('loadingBody').style.display = 'none';
+                document.getElementById('leaderboardBody').innerHTML = `
+                    <tr>
+                        <td colspan="10">
+                            <div class="empty-state">
+                                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+                                </svg>
+                                <p>Không thể tải dữ liệu. Vui lòng kiểm tra kết nối hoặc thử lại sau.</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                document.getElementById('leaderboardBody').style.display = 'table-row-group';
+            }
+        }
+
+        function getInitials(name) {
+            return name.split(' ').map(word => word[0]).join('').toUpperCase();
+        }
+
+        function getRankClass(rank) {
+            if (rank === 1) return 'rank-1';
+            if (rank === 2) return 'rank-2';
+            if (rank === 3) return 'rank-3';
+            return '';
+        }
+
+        function getModeBadge(mode) {
+            const modeClasses = {
+                'training': 'mode-training',
+                'testing': 'mode-testing',
+                'combined': 'mode-combined',
+                'practice': 'mode-combined'
+            };
+            const modeLabels = {
+                'training': 'Training',
+                'testing': 'Testing',
+                'combined': 'Tổng hợp',
+                'practice': 'Thi thử'
+            };
+            return `<span class="mode-badge ${modeClasses[mode] || 'mode-training'}">${modeLabels[mode] || mode}</span>`;
+        }
+
+        function renderLeaderboard(data) {
+            const tbody = document.getElementById('leaderboardBody');
+
+            if (data.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="10">
+                            <div class="empty-state">
+                                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                                </svg>
+                                <p>Không có dữ liệu nào khớp với bộ lọc</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                document.getElementById('pagination').style.display = 'none';
+                return;
+            }
+
+            // Calculate pagination
+            const totalPages = Math.ceil(data.length / itemsPerPage);
+            const startIndex = (currentPage - 1) * itemsPerPage;
+            const endIndex = startIndex + itemsPerPage;
+            const paginatedData = data.slice(startIndex, endIndex);
+
+            tbody.innerHTML = paginatedData.map((user, index) => `
+                <tr>
+                    <td class="rank ${getRankClass(startIndex + index + 1)}">#${startIndex + index + 1}</td>
+                    <td>
+                        <div class="user-info">
+                            <div class="avatar">${getInitials(user.name)}</div>
+                            <div class="user-details">
+                                <span class="user-name">${user.name}</span>
+                            </div>
+                        </div>
+                    </td>
+                    <td>${user.class || '-'}</td>
+                    <td>${user.school || '-'}</td>
+                    <td><span class="level-badge" style="background: #dbeafe; color: #1e40af;">Level ${user.ic3Level}</span></td>
+                    <td><span class="level-badge">Bộ ${user.level}</span></td>
+                    <td>${getModeBadge(user.mode)}</td>
+                    <td class="score">${user.score}%</td>
+                    <td>${user.time}</td>
+                    <td class="date">${user.date}</td>
+                </tr>
+            `).join('');
+
+            // Update pagination controls
+            updatePaginationControls(totalPages, data.length);
+
+            // Update stats
+            document.getElementById('totalUsers').textContent = data.length;
+            const avgScore = data.length > 0
+                ? Math.round(data.reduce((sum, user) => sum + user.score, 0) / data.length)
+                : 0;
+            document.getElementById('avgScore').textContent = avgScore + '%';
+        }
+
+        function updatePaginationControls(totalPages, totalItems) {
+            const pagination = document.getElementById('pagination');
+            const prevBtn = document.getElementById('prevBtn');
+            const nextBtn = document.getElementById('nextBtn');
+            const paginationInfo = document.getElementById('paginationInfo');
+
+            if (totalPages <= 1) {
+                pagination.style.display = 'none';
+                return;
+            }
+
+            pagination.style.display = 'flex';
+            prevBtn.disabled = currentPage === 1;
+            nextBtn.disabled = currentPage === totalPages;
+            paginationInfo.textContent = `Trang ${currentPage} / ${totalPages} (${totalItems} kết quả)`;
+        }
+
+        function prevPage() {
+            if (currentPage > 1) {
+                currentPage--;
+                renderLeaderboard(filteredData);
+            }
+        }
+
+        function nextPage() {
+            const totalPages = Math.ceil(filteredData.length / itemsPerPage);
+            if (currentPage < totalPages) {
+                currentPage++;
+                renderLeaderboard(filteredData);
+            }
+        }
+
+        function filterData() {
+            const searchInput = document.getElementById('searchInput').value.toLowerCase();
+            const ic3LevelFilter = document.getElementById('ic3LevelFilter').value;
+            const levelFilter = document.getElementById('levelFilter').value;
+            const modeFilter = document.getElementById('modeFilter').value;
+
+            // Reset to page 1 when filtering
+            currentPage = 1;
+
+            filteredData = leaderboardData.filter(user => {
+                const nameMatch = searchInput === '' || user.name.toLowerCase().includes(searchInput);
+                const ic3LevelMatch = ic3LevelFilter === 'all' || user.ic3Level === parseInt(ic3LevelFilter);
+                const levelMatch = levelFilter === 'all' || user.level === parseInt(levelFilter);
+                const modeMatch = modeFilter === 'all' || user.mode === modeFilter;
+                return nameMatch && ic3LevelMatch && levelMatch && modeMatch;
+            });
+
+            // Sort by score descending
+            filteredData.sort((a, b) => b.score - a.score);
+
+            renderLeaderboard(filteredData);
+        }
+
+        function resetFilters() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('ic3LevelFilter').value = 'all';
+            document.getElementById('levelFilter').value = 'all';
+            document.getElementById('modeFilter').value = 'all';
+            filterData();
+        }
+
+        // Event listeners
+        document.getElementById('searchInput').addEventListener('input', filterData);
+        document.getElementById('ic3LevelFilter').addEventListener('change', filterData);
+        document.getElementById('levelFilter').addEventListener('change', filterData);
+        document.getElementById('modeFilter').addEventListener('change', filterData);
+
+        // Initial render - fetch data from backend
+        fetchLeaderboardData();
+    </script>
+</body>
+</html>

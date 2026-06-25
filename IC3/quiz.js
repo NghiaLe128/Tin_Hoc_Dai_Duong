@@ -126,6 +126,48 @@ class QuizManager {
     this.prevQuestion.addEventListener('click', () => this.loadPreviousQuestion());
     this.restartQuiz.addEventListener('click', () => this.restartCurrentQuiz());
 
+    // Keyboard event listener for navigation
+    document.addEventListener('keydown', (e) => {
+      if (this.isShowingResults) return;
+
+      // Enter key in TRAINING mode
+      if (e.key === 'Enter' && this.quizMode === 'training') {
+        // Check if submit button is visible
+        if (this.submitAnswer.style.display !== 'none' && this.submitAnswer.textContent !== 'Kết thúc') {
+          e.preventDefault();
+          this.submitCurrentAnswer();
+        }
+        // Check if next button is visible (after submitting)
+        else if (this.nextQuestion.style.display !== 'none') {
+          e.preventDefault();
+          this.loadNextQuestion();
+        }
+      }
+
+      // Arrow keys and Page Up/Page Down for navigation
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        // console.log('ArrowRight/PageDown pressed, nextQuestion display:', this.nextQuestion.style.display);
+        // Check if next button is visible OR if submit button can act as next (testing/practice mode)
+        if (this.nextQuestion.style.display !== 'none') {
+          e.preventDefault();
+          this.loadNextQuestion();
+        } else if ((this.quizMode === 'testing' || this.quizMode === 'practice') &&
+                   this.submitAnswer.style.display !== 'none' &&
+                   this.submitAnswer.textContent === 'Tiếp theo') {
+          e.preventDefault();
+          this.submitCurrentAnswer();
+        }
+      }
+
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        // console.log('ArrowLeft/PageUp pressed, prevQuestion display:', this.prevQuestion.style.display);
+        if (this.prevQuestion.style.display !== 'none') {
+          e.preventDefault();
+          this.loadPreviousQuestion();
+        }
+      }
+    });
+
     // Table of contents event listeners
     this.tableOfContentsBtn.addEventListener('click', () => this.showTableOfContents());
     this.closeTableOfContents.addEventListener('click', () => this.hideTableOfContents());
@@ -250,19 +292,22 @@ class QuizManager {
     document.body.style.overflow = 'auto';
   }
 
-  showLevelOptions(level) {
+  async showLevelOptions(level) {
     const levelNames = {
       '1': 'Cơ bản',
-      '2': 'Trung cấp', 
+      '2': 'Trung cấp',
       '3': 'Nâng cao'
     };
-    
+
     this.selectedLevel = level;
-    
+
+    // Load data for the selected level
+    await this.loadQuizData(level);
+
     if (window.modalManager) {
       window.modalManager.setSelectedLevel(level);
       window.modalManager.showModal(
-        `IC3 GS6 Level ${level} - ${levelNames[level]}`, 
+        `IC3 GS6 Level ${level} - ${levelNames[level]}`,
         `Chọn hoạt động cho Level ${level} - ${levelNames[level]}:`
       );
     }
@@ -296,14 +341,30 @@ class QuizManager {
     }
   }
 
-  selectQuiz(quiz) {
-    this.currentQuiz = quiz;
+  async selectQuiz(quiz) {
+    // Reload quiz data from JSON to get fresh unshuffled questions
+    await this.loadQuizData(this.selectedLevel);
+
+    // Load fresh quiz data from quizData to avoid using shuffled questions
+    if (this.quizData && this.quizData.quizzes) {
+      const freshQuiz = this.quizData.quizzes.find(q => q.quizId === quiz.quizId);
+      if (freshQuiz) {
+        this.currentQuiz = freshQuiz;
+      } else {
+        this.currentQuiz = quiz;
+      }
+    } else {
+      this.currentQuiz = quiz;
+    }
+    // Store original questions to reset when switching modes
+    this.originalQuestions = JSON.parse(JSON.stringify(this.currentQuiz.questions));
     this.startQuiz();
   }
 
-  async loadQuizData() {
+  async loadQuizData(level = null) {
     try {
-      const response = await fetch('data.json');
+      const dataFile = level ? `data${level}.json` : 'data1.json';
+      const response = await fetch(dataFile);
       this.quizData = await response.json();
     } catch (error) {
       console.error('Error loading quiz data:', error);
@@ -356,21 +417,27 @@ class QuizManager {
       window.modalManager.hideModal();
       window.modalManager.hideQuizSelectionModal();
     }
-    
+
     // Initialize quiz state
     this.currentQuestionIndex = 0;
     this.userAnswers = [];
+    this.currentMatches = []; // Reset matching state
     this.shuffledQuestions = {}; // Reset shuffled questions cache
     this.quizStartTime = Date.now();
-    
+
+    // Reset questions to original order before shuffling
+    if (this.originalQuestions) {
+      this.currentQuiz.questions = JSON.parse(JSON.stringify(this.originalQuestions));
+    }
+
     // Shuffle questions if needed (for testing and practice modes)
     if (this.quizMode === 'testing' || this.quizMode === 'practice') {
       this.currentQuiz.questions = this.shuffleArray([...this.currentQuiz.questions]);
     }
-    
+
     // Show quiz interface
     this.showQuizInterface();
-    
+
     // Load first question
     this.loadQuestion();
   }
@@ -397,12 +464,15 @@ class QuizManager {
     const question = this.currentQuiz.questions[this.currentQuestionIndex];
     if (!question) return;
 
+    // Reset currentMatches when loading a new question to prevent cross-contamination
+    this.currentMatches = [];
+
     // Create a copy of the question and shuffle options if needed
     const questionToDisplay = this.prepareQuestionForDisplay(question);
 
     // Clear previous content
     this.questionContainer.innerHTML = '';
-    
+
     // Create question HTML
     const questionHTML = `
       <div class="question-text" data-question-number="${this.currentQuestionIndex + 1}">${questionToDisplay.question}</div>
@@ -410,14 +480,14 @@ class QuizManager {
         ${this.generateOptionsHTML(questionToDisplay)}
       </div>
     `;
-    
+
     this.questionContainer.innerHTML = questionHTML;
-    
-    // Add event listeners to options
-    this.addOptionListeners(questionToDisplay);
-    
-    // Restore previously selected answer if exists
+
+    // Restore previously selected answer if exists (before adding listeners)
     this.restoreAnswer(question, questionToDisplay);
+
+    // Add event listeners to options (after restoration)
+    this.addOptionListeners(questionToDisplay);
     
     // Check if this question has been answered
     const userAnswer = this.userAnswers[this.currentQuestionIndex];
@@ -509,27 +579,14 @@ class QuizManager {
         break;
         
       case 'ordering':
-        // Restore ordering by rearranging items
-        const orderedItems = document.querySelectorAll('.ordering-item');
-        const container = document.getElementById('orderingContainer');
-        
-        // Create a map of item ID to element
-        const itemMap = new Map();
-        orderedItems.forEach(item => {
-          itemMap.set(item.dataset.item, item);
-        });
-        
-        // Clear container and reorder according to saved answer
-        container.innerHTML = '';
-        savedAnswer.forEach(itemId => {
-          const item = itemMap.get(itemId);
-          if (item) {
-            container.appendChild(item);
+        // Restore ordering by setting dropdown values
+        const orderSelects = document.querySelectorAll('.order-select');
+        savedAnswer.forEach((itemId, index) => {
+          const select = document.querySelector(`.order-select[data-item="${itemId}"]`);
+          if (select) {
+            select.value = index + 1;
           }
         });
-        
-        // Update numbering
-        this.updateOrderingNumbers();
         break;
         
       case 'matching':
@@ -538,42 +595,30 @@ class QuizManager {
           const [left, right] = answer.split('-');
           return { left, right };
         });
-        
-        // Restore visual state
-        this.currentMatches.forEach(match => {
-          const leftItem = document.querySelector(`#dragSource .draggable-item[data-item="${match.left}"]`);
-          const dropZone = document.querySelector(`#dropZones .drop-zone[data-target="${match.right}"]`);
-          
-          if (leftItem && dropZone) {
-            // Hide left item
-            leftItem.style.display = 'none';
-            
-            // Find the item text
-            const itemText = leftItem.dataset.text || '';
-            
-            // Update drop zone
-            this.updateDropZoneVisual(dropZone, itemText, match.left);
-          }
-        });
-        
-        // Update status
-        const statusDiv = document.getElementById('dragDropStatus');
-        if (statusDiv && this.currentMatches.length > 0) {
-          statusDiv.textContent = `Đã nối: ${this.currentMatches.length} cặp. ${this.currentMatches.length === originalQuestion.correctPairs.length ? 'Hoàn thành!' : 'Tiếp tục kéo các thiết bị còn lại.'}`;
-          statusDiv.style.color = this.currentMatches.length === originalQuestion.correctPairs.length ? '#10b981' : '#3b82f6';
-        }
+
+        // Don't restore visual state here - let handleMatchingQuestion handle it
+        // since it needs to set up event listeners with the correct initial state
         break;
-        
+
+      case 'table':
+        // Restore table selections as matches
+        this.currentMatches = savedAnswer.map(answer => ({
+          row: answer.row,
+          column: answer.column
+        }));
+        // Don't restore visual state here - let handleTableQuestion handle it
+        break;
+
       case 'statement_judgement':
         // Restore statement judgments
         savedAnswer.forEach(answer => {
-          const optionElement = document.querySelector(`.statement-option[data-statement="${answer.statementId}"][data-value="${answer.answer ? 'true' : 'false'}"]`);
+          const optionElement = document.querySelector(`.statement-option[data-statement="${answer.statement}"][data-value="${answer.answer ? 'true' : 'false'}"]`);
           if (optionElement) {
             optionElement.classList.add(`selected-${answer.answer ? 'true' : 'false'}`);
           }
         });
         break;
-        
+
       case 'passage_judgement':
         // Restore passage judgments
         savedAnswer.forEach(answer => {
@@ -583,6 +628,33 @@ class QuizManager {
             radioElement.dispatchEvent(new Event('change'));
           }
         });
+        break;
+
+      case 'image_click':
+        // Restore marker position
+        if (savedAnswer.length > 0 && savedAnswer[0]) {
+          const questionImage = document.getElementById('questionImage');
+          const draggableMarker = document.getElementById('draggableMarker');
+
+          if (questionImage && draggableMarker) {
+            const naturalX = savedAnswer[0].x;
+            const naturalY = savedAnswer[0].y;
+
+            // Calculate scale factor
+            const naturalWidth = questionImage.naturalWidth;
+            const displayedWidth = questionImage.getBoundingClientRect().width;
+            const scale = naturalWidth > 0 ? displayedWidth / naturalWidth : 1;
+
+            // Convert natural coordinates to displayed coordinates
+            const displayedX = naturalX * scale;
+            const displayedY = naturalY * scale;
+
+            // Show marker at restored position
+            draggableMarker.style.display = 'block';
+            draggableMarker.style.left = `${displayedX}px`;
+            draggableMarker.style.top = `${displayedY}px`;
+          }
+        }
         break;
     }
   }
@@ -599,16 +671,49 @@ class QuizManager {
     const questionCopy = JSON.parse(JSON.stringify(question));
     
     // Shuffle options and items based on quiz settings (only on first load)
-    if (this.currentQuiz.settings && this.currentQuiz.settings.shuffleOptions) {
+    // Do NOT shuffle in training mode
+    if (this.currentQuiz.settings && this.currentQuiz.settings.shuffleOptions && this.quizMode !== 'training') {
       if (questionCopy.type === 'single_choice' || questionCopy.type === 'multiple_choice' || questionCopy.type === 'true_false') {
         questionCopy.answers = this.shuffleArray([...questionCopy.answers]);
 
       } else if (questionCopy.type === 'ordering') {
+        // For ordering questions, shuffle the items so user has to arrange them
+        // Do NOT shuffle correctAnswers - they should remain in the original correct order
         questionCopy.answers = this.shuffleArray([...questionCopy.answers]);
+
+      } else if (questionCopy.type === 'statement_judgement') {
+        // For statement_judgement questions, shuffle the statements
+        // Handle both 'answers' and 'row answers' field names
+        const answers = questionCopy.answers || questionCopy["row answers"];
+        if (answers && Array.isArray(answers)) {
+          if (questionCopy.answers) {
+            questionCopy.answers = this.shuffleArray([...answers]);
+          } else {
+            questionCopy["row answers"] = this.shuffleArray([...answers]);
+          }
+        }
 
       } else if (questionCopy.type === 'matching') {
         questionCopy.leftItems = this.shuffleArray([...questionCopy.leftItems]);
         questionCopy.rightItems = this.shuffleArray([...questionCopy.rightItems]);
+
+      } else if (questionCopy.type === 'table') {
+        // For table questions, shuffle the rows and columns
+        const rows = questionCopy["row answers"] || questionCopy.answers || [];
+        if (rows && Array.isArray(rows)) {
+          if (questionCopy["row answers"]) {
+            questionCopy["row answers"] = this.shuffleArray([...rows]);
+          } else {
+            questionCopy.answers = this.shuffleArray([...rows]);
+          }
+        }
+        if (questionCopy["column options"] && Array.isArray(questionCopy["column options"])) {
+          questionCopy["column options"] = this.shuffleArray([...questionCopy["column options"]]);
+        }
+
+      } else if (questionCopy.answers && Array.isArray(questionCopy.answers) && questionCopy.answers.length > 0) {
+        // For any other question type with answers array, shuffle it
+        questionCopy.answers = this.shuffleArray([...questionCopy.answers]);
       }
     }
     
@@ -622,17 +727,24 @@ class QuizManager {
   }
 
   generateOptionsHTML(question) {
-    
+
     switch (question.type) {
       case 'single_choice':
         return `
           <div class="options-container single-choice">
-            ${question.answers.map(option => `
-              <div class="option-item" data-option="${option.id}">
-                <div class="option-input"></div>
-                <div class="option-text">${option.text}</div>
+            <div class="options-left">
+              ${question.answers.map(option => `
+                <div class="option-item" data-option="${option.id}">
+                  <div class="option-input"></div>
+                  <div class="option-text">${option.text}</div>
+                </div>
+              `).join('')}
+            </div>
+            ${question.image ? `
+              <div class="options-right">
+                <img src="${question.image}" alt="Question image" class="question-image-zoomable" onclick="window.zoomImage(this.src)">
               </div>
-            `).join('')}
+            ` : ''}
           </div>
         `;
         
@@ -664,10 +776,17 @@ class QuizManager {
         return `
           <div class="ordering-container" id="orderingContainer">
             ${question.answers.map((item, index) => `
-              <div class="ordering-item" data-item="${item.id}" draggable="true">
-                <div class="drag-handle">⋮⋮</div>
-                <div class="item-number">${index + 1}</div>
+              <div class="ordering-item" data-item="${item.id}">
                 <div class="item-text">${item.text}</div>
+                <div class="item-order">
+                  <label>Thứ tự:</label>
+                  <select class="order-select" data-item="${item.id}">
+                    <option value="">-- Chọn --</option>
+                    ${question.answers.map((_, i) => `
+                      <option value="${i + 1}">${i + 1}</option>
+                    `).join('')}
+                  </select>
+                </div>
               </div>
             `).join('')}
           </div>
@@ -679,40 +798,79 @@ class QuizManager {
           console.error('Missing leftItems or rightItems in matching question');
           return '<p>Dữ liệu câu hỏi nối không hợp lệ.</p>';
         }
-        
+
+        // Check if this is a complex matching question with "Chọn" pattern
+        const isComplexMatching = question.leftItems.some(item => item.text.includes('Chọn'));
+
+        if (isComplexMatching) {
+          // Custom display for complex matching questions with embedded dropdowns
+          return `
+            <div class="complex-matching-wrapper">
+              <table class="complex-matching-table">
+                <thead>
+                  <tr>
+                    <th style="width: 60%; padding: 0.75rem; text-align: left; background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; font-weight: 600;">Nội dung</th>
+                    <th style="width: 40%; padding: 0.75rem; text-align: left; background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; font-weight: 600;">Chọn đáp án</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${question.leftItems.map((item, index) => `
+                    <tr style="border-bottom: 1px solid #e5e7eb;">
+                      <td style="padding: 0.75rem; color: #1e293b;">
+                        ${item.text ? item.text.replace(/(chọn \d+)/gi, '<strong style="color: #3b82f6; font-weight: 700;">$1</strong>') : ''}
+                        ${item.image ? `<img src="${item.image}" alt="" style="max-width: 100px; max-height: 80px; object-fit: contain; display: block; margin-top: 0.5rem;" />` : ''}
+                      </td>
+                      <td style="padding: 0.75rem;">
+                        <select class="complex-matching-select" data-left="${item.id}">
+                          <option value="">-- Chọn --</option>
+                          ${question.rightItems.map(rightItem => `
+                            <option value="${rightItem.id}">${rightItem.text || (rightItem.image ? 'Hình ảnh ' + (question.rightItems.indexOf(rightItem) + 1) : '')}</option>
+                          `).join('')}
+                        </select>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+
+        // Standard matching display
         return `
           <div class="matching-drag-drop">
             <h3 style="text-align: center; margin-bottom: 1.5rem; color: #1e3a8a;">Kéo thả thiết bị vào chức năng tương ứng</h3>
-            
+
             <div style="display: flex; gap: 2rem; justify-content: center; flex-wrap: wrap;">
               <div style="flex: 1; min-width: 200px;">
                 <h4 style="text-align: center; margin-bottom: 1rem; color: #3b82f6; font-weight: 600;">Thiết bị (Kéo)</h4>
                 <div id="dragSource" style="display: flex; flex-direction: column; gap: 0.75rem;">
                   ${question.leftItems.map((item, index) => `
-                    <div class="draggable-item" 
-                         draggable="true" 
+                    <div class="draggable-item"
+                         draggable="true"
                          data-item="${item.id}"
                          data-text="${item.text}"
-                         style="background: linear-gradient(135deg, #3b82f6, #60a5fa); 
-                                color: white; 
-                                border: none; 
-                                border-radius: 8px; 
-                                padding: 0.75rem 1rem; 
-                                cursor: grab; 
+                         style="background: linear-gradient(135deg, #3b82f6, #60a5fa);
+                                color: white;
+                                border: none;
+                                border-radius: 8px;
+                                padding: 0.75rem 1rem;
+                                cursor: grab;
                                 transition: all 0.2s;
                                 box-shadow: 0 2px 4px rgba(0,0,0,0.1);
                                 user-select: none;">
                       <div style="display: flex; align-items: center; gap: 0.5rem;">
-                        <span style="background: rgba(255,255,255,0.2); 
-                               width: 20px; 
-                               height: 20px; 
-                               border-radius: 50%; 
-                               display: flex; 
-                               align-items: center; 
-                               justify-content: center; 
-                               font-size: 0.75rem; 
+                        <span style="background: rgba(255,255,255,0.2);
+                               width: 20px;
+                               height: 20px;
+                               border-radius: 50%;
+                               display: flex;
+                               align-items: center;
+                               justify-content: center;
+                               font-size: 0.75rem;
                                font-weight: bold;">⋮⋮</span>
-                        <span style="font-weight: 500;">${item.text}</span>
+                        ${item.text ? `<span style="font-weight: 500;">${item.text}</span>` : ''}
+                        ${item.image ? `<img src="${item.image}" alt="" style="max-width: 60px; max-height: 40px; object-fit: contain;" />` : ''}
                       </div>
                     </div>
                   `).join('')}
@@ -723,32 +881,37 @@ class QuizManager {
                 <h4 style="text-align: center; margin-bottom: 1rem; color: #10b981; font-weight: 600;">Chức năng (Thả vào đây)</h4>
                 <div id="dropZones" style="display: flex; flex-direction: column; gap: 0.75rem;">
                   ${question.rightItems.map((item, index) => `
-                    <div class="drop-zone" 
+                    <div class="drop-zone"
                          data-target="${item.id}"
                          data-text="${item.text}"
-                         style="background: #f8fafc; 
-                                border: 2px dashed #d1d5db; 
-                                border-radius: 8px; 
-                                padding: 0.75rem 1rem; 
+                         style="background: #f8fafc;
+                                border: 2px dashed #d1d5db;
+                                border-radius: 8px;
+                                padding: 0.75rem 1rem;
                                 min-height: 80px;
-                                display: flex; 
+                                display: flex;
                                 flex-direction: column;
                                 gap: 0.5rem;
                                 transition: all 0.2s;
                                 position: relative;">
                       <div class="function-label" style="display: flex; align-items: center; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid #e5e7eb;">
-                        <span style="background: #10b981; 
-                               color: white; 
-                               width: 20px; 
-                               height: 20px; 
-                               border-radius: 50%; 
-                               display: flex; 
-                               align-items: center; 
-                               justify-content: center; 
-                               font-size: 0.75rem; 
+                        <span style="background: #10b981;
+                               color: white;
+                               width: 20px;
+                               height: 20px;
+                               border-radius: 50%;
+                               display: flex;
+                               align-items: center;
+                               justify-content: center;
+                               font-size: 0.75rem;
                                font-weight: bold;">${index + 1}</span>
-                        <span style="color: #374151; font-weight: 600;">${item.text}</span>
+                        ${item.text ? `<span style="color: #374151; font-weight: 600;">${item.text}</span>` : ''}
                       </div>
+                      ${item.image ? `
+                        <div style="display: flex; justify-content: center; padding: 0.5rem 0;">
+                          <img src="${item.image}" alt="" style="max-width: 100px; max-height: 80px; object-fit: contain;" />
+                        </div>
+                      ` : ''}
                       <div class="dropped-item" style="display: none; min-height: 40px; align-items: center; justify-content: center;">
                         <!-- Dropped item will appear here -->
                       </div>
@@ -770,7 +933,7 @@ class QuizManager {
       case 'statement_judgement':
         return `
           <div class="statement-container">
-            ${question.statements.map(statement => `
+            ${(question.answers || question["row answers"]).map(statement => `
               <div class="statement-item" data-statement="${statement.id}">
                 <div class="statement-text">${statement.text}</div>
                 <div class="statement-options">
@@ -892,6 +1055,67 @@ case 'passage_judgement':
       </div>
     </div>
   `;
+
+      case 'image_click':
+        return `
+          <div class="image-click-container" id="imageClickContainer">
+            <div class="image-wrapper" style="position: relative; display: inline-block;">
+              <img src="${question.image}" alt="Question image" class="question-image" id="questionImage" style="max-width: 100%; height: auto; display: block; cursor: crosshair;">
+              <div class="draggable-marker"
+                   id="draggableMarker"
+                   style="position: absolute;
+                          width: 30px;
+                          height: 30px;
+                          border-radius: 50%;
+                          background: #3b82f6;
+                          border: 3px solid #ffffff;
+                          box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                          cursor: grab;
+                          display: none;
+                          z-index: 10;">
+              </div>
+            </div>
+            <div style="margin-top: 1rem; text-align: center; color: #64748b; font-size: 0.9rem;">
+              Nhấp vào ảnh để tạo điểm đánh dấu, sau đó kéo đến vị trí đúng
+            </div>
+          </div>
+        `;
+
+      case 'table':
+        return `
+          <div class="table-container">
+            <table class="matching-table">
+              <thead>
+                <tr>
+                  <th>Câu hỏi</th>
+                  <th>Đáp án của bạn</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(question["row answers"] || question.answers || []).map(row => `
+                  <tr data-row="${row.id}">
+                    <td>${row.text}</td>
+                    <td class="drop-zone" data-row="${row.id}">
+                      <div class="empty-placeholder">Kéo vào đây</div>
+                      <div class="dropped-item" style="display: none;"></div>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+            <div class="column-options-container">
+              <h4>Kéo các tùy chọn vào bảng:</h4>
+              <div class="column-options">
+                ${question["column options"] ? question["column options"].map(col => `
+                  <div class="draggable-item table-option" data-item="${col.id}" data-text="${col.text}" draggable="true">
+                    ${col.text}
+                  </div>
+                `).join('') : ''}
+              </div>
+            </div>
+          </div>
+        `;
+
       default:
         console.warn('Unsupported question type:', question.type);
         return `<p>Loại câu hỏi chưa được hỗ trợ: ${question.type}</p>`;
@@ -909,13 +1133,25 @@ case 'passage_judgement':
         this.handleOrderingQuestion(question);
         break;
       case 'matching':
-        this.handleMatchingQuestion(question);
+        // Check if this is a complex matching question
+        const isComplexMatching = question.leftItems && question.leftItems.some(item => item.text.includes('Chọn'));
+        if (isComplexMatching) {
+          this.handleComplexMatchingQuestion(question);
+        } else {
+          this.handleMatchingQuestion(question);
+        }
         break;
       case 'statement_judgement':
         this.handleStatementJudgementQuestion(question);
         break;
       case 'passage_judgement':
         this.handlePassageJudgementQuestion(question);
+        break;
+      case 'image_click':
+        this.handleImageClickQuestion(question);
+        break;
+      case 'table':
+        this.handleTableQuestion(question);
         break;
     }
   }
@@ -941,36 +1177,11 @@ case 'passage_judgement':
 
   handleOrderingQuestion(question) {
     const container = document.getElementById('orderingContainer');
-    const items = container.querySelectorAll('.ordering-item');
-    let draggedItem = null;
+    const orderSelects = container.querySelectorAll('.order-select');
 
-    items.forEach(item => {
-      item.addEventListener('dragstart', (e) => {
-        draggedItem = item;
-        item.classList.add('dragging');
-        e.dataTransfer.effectAllowed = 'move';
-      });
-
-      item.addEventListener('dragend', () => {
-        item.classList.remove('dragging');
-      });
-
-      item.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        
-        const afterElement = this.getDragAfterElement(container, e.clientY);
-        if (afterElement == null) {
-          container.appendChild(draggedItem);
-        } else {
-          container.insertBefore(draggedItem, afterElement);
-        }
-      });
-
-      item.addEventListener('drop', (e) => {
-        e.preventDefault();
-        this.updateOrderingNumbers();
-        // Auto-save after reordering
+    orderSelects.forEach(select => {
+      select.addEventListener('change', () => {
+        // Auto-save after changing order
         this.autoSaveCurrentAnswer();
       });
     });
@@ -980,20 +1191,59 @@ case 'passage_judgement':
     const draggableItems = document.querySelectorAll('.draggable-item');
     const dropZones = document.querySelectorAll('.drop-zone');
     const statusDiv = document.getElementById('dragDropStatus');
-    
-    let matches = [];
+
+    // Initialize matches with existing currentMatches if available (for restored answers)
+    let matches = this.currentMatches && Array.isArray(this.currentMatches) ? [...this.currentMatches] : [];
     let draggedElement = null;
 
     // Create return zone for dragging items back
     this.createLeftSideReturnZone();
+
+    // Restore visual state if matches were restored (before setting up event listeners)
+    if (matches.length > 0) {
+      // Group matches by right zone to handle multiple items per zone
+      const matchesByZone = {};
+      matches.forEach(match => {
+        if (!matchesByZone[match.right]) {
+          matchesByZone[match.right] = [];
+        }
+        matchesByZone[match.right].push(match);
+      });
+
+      // Hide all left items that are matched
+      matches.forEach(match => {
+        const leftItem = document.querySelector(`#dragSource .draggable-item[data-item="${match.left}"]`);
+        if (leftItem) {
+          leftItem.style.display = 'none';
+        }
+      });
+
+      // Rebuild each drop zone with its matches
+      Object.keys(matchesByZone).forEach(zoneId => {
+        const zoneMatches = matchesByZone[zoneId];
+        const dropZone = document.querySelector(`#dropZones .drop-zone[data-target="${zoneId}"]`);
+
+        if (dropZone) {
+          this.rebuildDropZone(dropZone, zoneMatches, question);
+        }
+      });
+
+      // Update status after restoration
+      if (statusDiv) {
+        const totalPairs = question.correctAnswers ? question.correctAnswers.length : 0;
+        statusDiv.textContent = `Đã nối: ${matches.length} cặp. ${matches.length === totalPairs ? 'Hoàn thành!' : 'Tiếp tục kéo các thiết bị còn lại.'}`;
+        statusDiv.style.color = matches.length === totalPairs ? '#10b981' : '#3b82f6';
+      }
+    }
 
     const updateStatus = () => {
       if (matches.length === 0) {
         statusDiv.textContent = 'Kéo thiết bị từ bên trái và thả vào chức năng tương ứng bên phải.';
         statusDiv.style.color = '#64748b';
       } else {
-        statusDiv.textContent = `Đã nối: ${matches.length} cặp. ${matches.length === question.correctPairs.length ? 'Hoàn thành!' : 'Tiếp tục kéo các thiết bị còn lại.'}`;
-        statusDiv.style.color = matches.length === question.correctPairs.length ? '#10b981' : '#3b82f6';
+        const totalPairs = question.correctAnswers ? question.correctAnswers.length : 0;
+        statusDiv.textContent = `Đã nối: ${matches.length} cặp. ${matches.length === totalPairs ? 'Hoàn thành!' : 'Tiếp tục kéo các thiết bị còn lại.'}`;
+        statusDiv.style.color = matches.length === totalPairs ? '#10b981' : '#3b82f6';
       }
     };
 
@@ -1039,7 +1289,7 @@ case 'passage_judgement':
         const draggedItemId = e.dataTransfer.getData('text/plain');
         const sourceZoneId = e.dataTransfer.getData('source-zone');
         const draggedItemText = e.dataTransfer.getData('item-text') || '';
-        
+
         if (!draggedItemId) return;
 
         const targetId = zone.dataset.target;
@@ -1065,91 +1315,49 @@ case 'passage_judgement':
           }
         }
 
-        // Check if target zone is occupied (has an item) - check both data and visual state
-        const targetMatch = matches.find(m => m.right === targetId);
-        const targetDroppedItem = zone.querySelector('.dropped-item');
-        const targetEmptyPlaceholder = zone.querySelector('.empty-placeholder');
-        const targetZoneOccupied = targetMatch !== undefined && 
-                                  targetDroppedItem.style.display === 'flex' && 
-                                  targetEmptyPlaceholder.style.display === 'none';
-        
         if (sourceZoneId && sourceZoneId !== targetId) {
           // This is dragging from one zone to another
           const sourceZone = document.querySelector(`#dropZones .drop-zone[data-target="${sourceZoneId}"]`);
-          
-          if (targetZoneOccupied && sourceZone) {
-            // SWAP: Both zones have items, swap them
-            const targetItemId = targetMatch.left;
-            
-            // Find target item's text
-            let targetItemText = '';
-            const targetDroppedItem = zone.querySelector('.draggable-from-right');
-            if (targetDroppedItem) {
-              targetItemText = targetDroppedItem.dataset.text || '';
-            }
-            
-            // Update matches: swap the right values
-            matches = matches.map(match => {
-              if (match.left === draggedItemId) {
-                return { left: draggedItemId, right: targetId };
-              } else if (match.left === targetItemId) {
-                return { left: targetItemId, right: sourceZoneId };
-              }
-              return match;
-            });
-            
-            // Update visual states: swap items with animation
-            this.updateDropZoneVisual(zone, itemText, draggedItemId);
-            this.updateDropZoneVisual(sourceZone, targetItemText, targetItemId);
-            
-            // Add swap animation feedback
-            zone.style.animation = 'swapPulse 0.6s ease-in-out';
-            sourceZone.style.animation = 'swapPulse 0.6s ease-in-out';
-            
-            setTimeout(() => {
-              zone.style.animation = '';
-              sourceZone.style.animation = '';
-            }, 600);
-            
-          } else {
-            // NORMAL MOVE: Target zone is empty, move item
-            // Remove existing match for this dragged item
-            matches = matches.filter(match => match.left !== draggedItemId);
-            
-            // Remove any existing match for this target zone (shouldn't exist if empty, but just in case)
-            matches = matches.filter(match => match.right !== targetId);
-            
-            // Add new match
-            matches.push({
-              left: draggedItemId,
-              right: targetId
-            });
-            
-            // Clear source zone
-            if (sourceZone) {
-              this.clearDropZone(sourceZone);
-            }
-            
-            // Update target zone with the new item
-            this.updateDropZoneVisual(zone, itemText, draggedItemId);
-          }
-        } else {
-          // This is dragging from left side or same zone
+
           // Remove existing match for this dragged item
           matches = matches.filter(match => match.left !== draggedItemId);
-          
-          // Remove any existing match for this target zone
-          matches = matches.filter(match => match.right !== targetId);
-          
+
           // Add new match
           matches.push({
             left: draggedItemId,
             right: targetId
           });
-          
-          // Update visual state
-          this.updateDropZoneVisual(zone, itemText, draggedItemId);
-          
+
+          // Clear source zone and rebuild it with remaining items
+          if (sourceZone) {
+            const sourceZoneMatches = matches.filter(m => m.right === sourceZoneId);
+            if (sourceZoneMatches.length === 0) {
+              this.clearDropZone(sourceZone);
+            } else {
+              // Rebuild source zone with remaining items
+              this.rebuildDropZone(sourceZone, sourceZoneMatches, question);
+            }
+          }
+
+          // Rebuild target zone with all items including the new one
+          const targetZoneMatches = matches.filter(m => m.right === targetId);
+          this.rebuildDropZone(zone, targetZoneMatches, question);
+
+        } else {
+          // This is dragging from left side or same zone
+          // Remove existing match for this dragged item (if any)
+          matches = matches.filter(match => match.left !== draggedItemId);
+
+          // Add new match (allow multiple items in same zone)
+          matches.push({
+            left: draggedItemId,
+            right: targetId
+          });
+
+          // Rebuild target zone with all items
+          const targetZoneMatches = matches.filter(m => m.right === targetId);
+          this.rebuildDropZone(zone, targetZoneMatches, question);
+
           // Hide the dragged item if it's from left side
           if (draggedElement && draggedElement.classList.contains('draggable-item')) {
             draggedElement.style.display = 'none';
@@ -1168,70 +1376,163 @@ case 'passage_judgement':
 
     // Initialize status
     updateStatus();
+
+    // Update status with restored matches
+    if (matches.length > 0) {
+      const totalPairs = question.correctAnswers ? question.correctAnswers.length : 0;
+      statusDiv.textContent = `Đã nối: ${matches.length} cặp. ${matches.length === totalPairs ? 'Hoàn thành!' : 'Tiếp tục kéo các thiết bị còn lại.'}`;
+      statusDiv.style.color = matches.length === totalPairs ? '#10b981' : '#3b82f6';
+    }
   }
 
-  updateDropZoneVisual(zone, itemText, itemId) {
+  rebuildDropZone(zone, zoneMatches, question) {
     const droppedItem = zone.querySelector('.dropped-item');
     const emptyPlaceholder = zone.querySelector('.empty-placeholder');
-    
-    // First, clear any existing content
-    droppedItem.innerHTML = '';
-    
+
+    if (zoneMatches.length === 0) {
+      // Clear the zone if no matches
+      this.clearDropZone(zone);
+      return;
+    }
+
     // Hide empty placeholder, show dropped item
     emptyPlaceholder.style.display = 'none';
     droppedItem.style.display = 'flex';
-    
+    droppedItem.style.flexDirection = 'column';
+    droppedItem.style.gap = '0.5rem';
+
+    // Clear existing content
+    droppedItem.innerHTML = '';
+
+    // Add all items for this zone
+    zoneMatches.forEach(match => {
+      // Get item text and image from question data instead of DOM to avoid cross-contamination
+      const leftItem = question.leftItems.find(item => item.id === match.left);
+      const itemText = leftItem ? leftItem.text : match.left;
+      const itemImage = leftItem ? leftItem.image : null;
+
+      const itemDiv = document.createElement('div');
+      itemDiv.className = 'draggable-from-right';
+      itemDiv.draggable = true;
+      itemDiv.dataset.item = match.left;
+      itemDiv.dataset.text = itemText;
+      itemDiv.dataset.sourceZone = zone.dataset.target;
+      itemDiv.style.cssText = `
+        background: linear-gradient(135deg, #10b981, #34d399);
+        color: white;
+        border-radius: 6px;
+        padding: 0.5rem 0.75rem;
+        cursor: grab;
+        transition: all 0.2s;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        user-select: none;
+        width: 100%;
+      `;
+      itemDiv.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 0.5rem; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <span style="background: rgba(255,255,255,0.2);
+                         width: 16px;
+                         height: 16px;
+                         border-radius: 50%;
+                         display: flex;
+                         align-items: center;
+                         justify-content: center;
+                         font-size: 0.6rem;
+                         font-weight: bold;">⋮⋮</span>
+            ${itemText ? `<span style="font-size: 0.9rem; font-weight: 500;">${itemText}</span>` : ''}
+            ${itemImage ? `<img src="${itemImage}" alt="" style="max-width: 40px; max-height: 30px; object-fit: contain;" />` : ''}
+          </div>
+          <span style="background: rgba(255,255,255,0.2);
+                       width: 16px;
+                       height: 16px;
+                       border-radius: 50%;
+                       display: flex;
+                       align-items: center;
+                       justify-content: center;
+                       font-size: 0.6rem;
+                       font-weight: bold;">✓</span>
+        </div>
+      `;
+
+      droppedItem.appendChild(itemDiv);
+      this.addDragListenersToDroppedItem(itemDiv);
+    });
+
+    // Update zone styling to occupied state
+    zone.style.background = '#d1fae5';
+    zone.style.borderColor = '#10b981';
+    zone.style.borderStyle = 'solid';
+    zone.style.transform = 'scale(1)';
+
+    // Remove any animation classes
+    zone.style.animation = '';
+  }
+
+  updateDropZoneVisual(zone, itemText, itemId, rowId = null) {
+    const droppedItem = zone.querySelector('.dropped-item');
+    const emptyPlaceholder = zone.querySelector('.empty-placeholder');
+
+    // First, clear any existing content
+    droppedItem.innerHTML = '';
+
+    // Hide empty placeholder, show dropped item
+    emptyPlaceholder.style.display = 'none';
+    droppedItem.style.display = 'flex';
+
     // Create the new dropped item content
+    const sourceZone = zone.dataset.target || rowId || '';
     droppedItem.innerHTML = `
-      <div class="draggable-from-right" 
-           draggable="true" 
+      <div class="draggable-from-right"
+           draggable="true"
            data-item="${itemId}"
            data-text="${itemText}"
-           data-source-zone="${zone.dataset.target}"
-           style="background: linear-gradient(135deg, #10b981, #34d399); 
-                  color: white; 
-                  border-radius: 6px; 
-                  padding: 0.5rem 0.75rem; 
-                  cursor: grab; 
+           data-source-zone="${sourceZone}"
+           data-row="${rowId || ''}"
+           style="background: linear-gradient(135deg, #10b981, #34d399);
+                  color: white;
+                  border-radius: 6px;
+                  padding: 0.5rem 0.75rem;
+                  cursor: grab;
                   transition: all 0.2s;
                   box-shadow: 0 2px 4px rgba(0,0,0,0.1);
                   user-select: none;
                   width: 100%;">
         <div style="display: flex; align-items: center; gap: 0.5rem; justify-content: space-between;">
           <div style="display: flex; align-items: center; gap: 0.5rem;">
-            <span style="background: rgba(255,255,255,0.2); 
-                         width: 16px; 
-                         height: 16px; 
-                         border-radius: 50%; 
-                         display: flex; 
-                         align-items: center; 
-                         justify-content: center; 
-                         font-size: 0.6rem; 
+            <span style="background: rgba(255,255,255,0.2);
+                         width: 16px;
+                         height: 16px;
+                         border-radius: 50%;
+                         display: flex;
+                         align-items: center;
+                         justify-content: center;
+                         font-size: 0.6rem;
                          font-weight: bold;">⋮⋮</span>
             <span style="font-size: 0.9rem; font-weight: 500;">${itemText}</span>
           </div>
-          <span style="background: rgba(255,255,255,0.2); 
-                       width: 16px; 
-                       height: 16px; 
-                       border-radius: 50%; 
-                       display: flex; 
-                       align-items: center; 
-                       justify-content: center; 
-                       font-size: 0.6rem; 
+          <span style="background: rgba(255,255,255,0.2);
+                       width: 16px;
+                       height: 16px;
+                       border-radius: 50%;
+                       display: flex;
+                       align-items: center;
+                       justify-content: center;
+                       font-size: 0.6rem;
                        font-weight: bold;">✓</span>
         </div>
       </div>
     `;
-    
+
     // Update zone styling to occupied state
     zone.style.background = '#d1fae5';
     zone.style.borderColor = '#10b981';
     zone.style.borderStyle = 'solid';
     zone.style.transform = 'scale(1)';
-    
+
     // Remove any animation classes
     zone.style.animation = '';
-    
+
     // Add drag event listeners to the newly created draggable item
     const newDraggableItem = droppedItem.querySelector('.draggable-from-right');
     if (newDraggableItem) {
@@ -1252,6 +1553,60 @@ case 'passage_judgement':
     droppedItem.addEventListener('dragend', (e) => {
       droppedItem.style.opacity = '1';
       droppedItem.style.cursor = 'grab';
+    });
+  }
+
+  getMatchingDescription(itemText, questionText) {
+    // Extract the description for each "Chọn" item from the question text
+    const lines = questionText.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes(itemText)) {
+        // Return the line that contains this "Chọn" item
+        return lines[i];
+      }
+    }
+    return '';
+  }
+
+  handleComplexMatchingQuestion(question) {
+    const selects = document.querySelectorAll('.complex-matching-select');
+
+    // Initialize matches from currentMatches if available (for restored answers)
+    let matches = this.currentMatches && Array.isArray(this.currentMatches) ? [...this.currentMatches] : [];
+
+    // Restore selections if matches were restored
+    if (matches.length > 0) {
+      matches.forEach(match => {
+        const select = document.querySelector(`.complex-matching-select[data-left="${match.left}"]`);
+        if (select) {
+          select.value = match.right;
+        }
+      });
+    }
+
+    // Add change event listeners to selects
+    selects.forEach(select => {
+      select.addEventListener('change', (e) => {
+        const leftId = select.dataset.left;
+        const rightId = e.target.value;
+
+        // Remove existing match for this left item
+        matches = matches.filter(m => m.left !== leftId);
+
+        // Add new match if a value is selected
+        if (rightId) {
+          matches.push({
+            left: leftId,
+            right: rightId
+          });
+        }
+
+        // Store matches
+        this.currentMatches = matches;
+
+        // Auto-save after change
+        this.autoSaveCurrentAnswer();
+      });
     });
   }
 
@@ -1463,6 +1818,96 @@ case 'passage_judgement':
     });
   }
 
+  handleImageClickQuestion(question) {
+    const questionImage = document.getElementById('questionImage');
+    const draggableMarker = document.getElementById('draggableMarker');
+    const imageWrapper = questionImage.parentElement;
+
+    let markerPosition = { x: 0, y: 0 };
+    let isDragging = false;
+
+    // Calculate scale factor between natural and displayed image
+    const getScaleFactor = () => {
+      const naturalWidth = questionImage.naturalWidth;
+      const displayedWidth = questionImage.getBoundingClientRect().width;
+      return naturalWidth > 0 ? displayedWidth / naturalWidth : 1;
+    };
+
+    // Convert displayed coordinates to natural image coordinates
+    const toNaturalCoords = (displayedX, displayedY) => {
+      const scale = getScaleFactor();
+      return {
+        x: displayedX / scale,
+        y: displayedY / scale
+      };
+    };
+
+    // Click on image to create/move marker
+    questionImage.addEventListener('click', (e) => {
+      const rect = questionImage.getBoundingClientRect();
+      const x = e.clientX - rect.left - 15; // Center the marker (30px width / 2)
+      const y = e.clientY - rect.top - 15; // Center the marker (30px height / 2)
+
+      // Constrain to image bounds
+      const maxX = rect.width - 30;
+      const maxY = rect.height - 30;
+      const constrainedX = Math.max(0, Math.min(x, maxX));
+      const constrainedY = Math.max(0, Math.min(y, maxY));
+
+      markerPosition = toNaturalCoords(constrainedX, constrainedY);
+
+      draggableMarker.style.display = 'block';
+      draggableMarker.style.left = `${constrainedX}px`;
+      draggableMarker.style.top = `${constrainedY}px`;
+
+      // Auto-save after placing marker
+      this.autoSaveCurrentAnswer();
+    });
+
+    // Drag functionality
+    draggableMarker.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      draggableMarker.style.cursor = 'grabbing';
+      e.preventDefault();
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+
+      const rect = questionImage.getBoundingClientRect();
+      const x = e.clientX - rect.left - 15;
+      const y = e.clientY - rect.top - 15;
+
+      // Constrain to image bounds
+      const maxX = rect.width - 30;
+      const maxY = rect.height - 30;
+      const constrainedX = Math.max(0, Math.min(x, maxX));
+      const constrainedY = Math.max(0, Math.min(y, maxY));
+
+      markerPosition = toNaturalCoords(constrainedX, constrainedY);
+
+      draggableMarker.style.left = `${constrainedX}px`;
+      draggableMarker.style.top = `${constrainedY}px`;
+    });
+
+    document.addEventListener('mouseup', () => {
+      if (isDragging) {
+        isDragging = false;
+        draggableMarker.style.cursor = 'grab';
+        // Auto-save after dragging
+        this.autoSaveCurrentAnswer();
+      }
+    });
+
+    // Store scale factor for later use
+    questionImage.dataset.scaleFactor = getScaleFactor();
+
+    // Update scale factor on window resize
+    window.addEventListener('resize', () => {
+      questionImage.dataset.scaleFactor = getScaleFactor();
+    });
+  }
+
   updateOrderingNumbers() {
     const items = document.querySelectorAll('.ordering-item');
     items.forEach((item, index) => {
@@ -1488,6 +1933,123 @@ case 'passage_judgement':
     }, { offset: Number.NEGATIVE_INFINITY }).element;
   }
 
+  handleTableQuestion(question) {
+    const draggableItems = document.querySelectorAll('.table-option');
+    const dropZones = document.querySelectorAll('.drop-zone');
+
+    // Initialize table matches with existing currentMatches if available (for restored answers)
+    let tableMatches = this.currentMatches && Array.isArray(this.currentMatches) ? [...this.currentMatches] : [];
+    let draggedElement = null;
+
+    // Restore visual state if matches were restored
+    if (tableMatches.length > 0) {
+      tableMatches.forEach(match => {
+        const dropZone = document.querySelector(`.drop-zone[data-row="${match.row}"]`);
+        if (dropZone) {
+          // Update drop zone
+          this.updateDropZoneVisual(dropZone, match.columnText || match.column, match.column, match.row);
+        }
+      });
+    }
+
+    // Drag events for draggable items
+    draggableItems.forEach(item => {
+      item.addEventListener('dragstart', (e) => {
+        draggedElement = item;
+        item.style.opacity = '0.5';
+        item.style.cursor = 'grabbing';
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', item.dataset.item);
+        e.dataTransfer.setData('item-text', item.dataset.text);
+      });
+
+      item.addEventListener('dragend', (e) => {
+        item.style.opacity = '1';
+        item.style.cursor = 'grab';
+        draggedElement = null;
+      });
+    });
+
+    // Drop events for drop zones
+    dropZones.forEach(zone => {
+      zone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        zone.style.background = '#dbeafe';
+        zone.style.borderColor = '#3b82f6';
+        zone.style.transform = 'scale(1.02)';
+      });
+
+      zone.addEventListener('dragleave', (e) => {
+        zone.style.background = '#f8fafc';
+        zone.style.borderColor = '#d1d5db';
+        zone.style.transform = 'scale(1)';
+      });
+
+      zone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zone.style.background = '#f8fafc';
+        zone.style.borderColor = '#d1d5db';
+        zone.style.transform = 'scale(1)';
+
+        const draggedItemId = e.dataTransfer.getData('text/plain');
+        const itemText = e.dataTransfer.getData('item-text') || '';
+
+        if (!draggedItemId) return;
+
+        const targetRow = zone.dataset.row;
+
+        // Check if this row already has a match
+        const existingMatch = tableMatches.find(m => m.row === targetRow);
+        if (existingMatch) {
+          // Remove existing match
+          tableMatches = tableMatches.filter(m => m.row !== targetRow);
+        }
+
+        // Add new match
+        tableMatches.push({
+          row: targetRow,
+          column: draggedItemId,
+          columnText: itemText
+        });
+
+        // Update drop zone
+        this.updateDropZoneVisual(zone, itemText, draggedItemId, targetRow);
+
+        // Store matches
+        this.currentMatches = tableMatches;
+
+        // Auto-save after drop
+        this.autoSaveCurrentAnswer();
+      });
+    });
+
+    // Handle returning items from drop zones
+    const returnZone = document.getElementById('leftSideReturnZone');
+    if (returnZone) {
+      returnZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const draggedItemId = e.dataTransfer.getData('text/plain');
+        if (draggedItemId) {
+          // Find and remove the match
+          tableMatches = tableMatches.filter(m => m.column !== draggedItemId);
+
+          // Clear the drop zone
+          const dropZone = document.querySelector(`.drop-zone[data-row="${draggedItemId}"]`);
+          if (dropZone) {
+            this.clearDropZone(dropZone);
+          }
+
+          // Store matches
+          this.currentMatches = tableMatches;
+
+          // Auto-save after returning
+          this.autoSaveCurrentAnswer();
+        }
+      });
+    }
+  }
+
   autoSaveCurrentAnswer() {
     const originalQuestion = this.currentQuiz.questions[this.currentQuestionIndex];
     let userAnswer = [];
@@ -1502,8 +2064,31 @@ case 'passage_judgement':
         break;
         
       case 'ordering':
-        const orderedItems = document.querySelectorAll('.ordering-item');
-        userAnswer = Array.from(orderedItems).map(item => item.dataset.item);
+        // Get order from dropdown selects
+        const orderSelects = document.querySelectorAll('.order-select');
+        const orderMap = new Map();
+        let hasValidOrder = false;
+
+        orderSelects.forEach(select => {
+          const itemId = select.dataset.item;
+          const order = parseInt(select.value);
+          if (!isNaN(order) && order > 0) {
+            orderMap.set(itemId, order);
+            hasValidOrder = true;
+          }
+        });
+
+        // Only create userAnswer if at least one valid order is selected
+        if (hasValidOrder) {
+          // Sort items by their selected order
+          const sortedItems = Array.from(orderMap.entries())
+            .sort((a, b) => a[1] - b[1])
+            .map(entry => entry[0]);
+
+          userAnswer = sortedItems;
+        } else {
+          userAnswer = [];
+        }
         break;
         
       case 'matching':
@@ -1515,11 +2100,20 @@ case 'passage_judgement':
       case 'statement_judgement':
         const selectedStatements = document.querySelectorAll('.statement-option.selected-true, .statement-option.selected-false');
         userAnswer = Array.from(selectedStatements).map(option => ({
-          statementId: option.dataset.statementId,
+          statement: option.dataset.statement,
           answer: option.classList.contains('selected-true')
         }));
         break;
-        
+
+      case 'table':
+        if (this.currentMatches && this.currentMatches.length > 0) {
+          userAnswer = this.currentMatches.map(match => ({
+            row: match.row,
+            column: match.column
+          }));
+        }
+        break;
+
       case 'passage_judgement':
         const selectedRadios = document.querySelectorAll('.answer-radio:checked');
         userAnswer = Array.from(selectedRadios).map(radio => {
@@ -1531,6 +2125,25 @@ case 'passage_judgement':
             answer: radio.value
           };
         });
+        break;
+
+      case 'image_click':
+        const draggableMarker = document.getElementById('draggableMarker');
+        const questionImage = document.getElementById('questionImage');
+        if (draggableMarker && draggableMarker.style.display !== 'none' && questionImage) {
+          const displayedX = parseInt(draggableMarker.style.left);
+          const displayedY = parseInt(draggableMarker.style.top);
+
+          // Convert displayed coordinates to natural image coordinates
+          const naturalWidth = questionImage.naturalWidth;
+          const displayedWidth = questionImage.getBoundingClientRect().width;
+          const scale = naturalWidth > 0 ? displayedWidth / naturalWidth : 1;
+
+          const naturalX = displayedX / scale;
+          const naturalY = displayedY / scale;
+
+          userAnswer = [{ x: naturalX, y: naturalY }];
+        }
         break;
     }
     
@@ -1550,7 +2163,7 @@ case 'passage_judgement':
     const originalQuestion = this.currentQuiz.questions[this.currentQuestionIndex];
     let userAnswer = [];
 
-    // Auto-save current answer first
+    // Collect current answer from DOM before navigation
     this.autoSaveCurrentAnswer();
     userAnswer = this.userAnswers[this.currentQuestionIndex] || [];
 
@@ -1565,21 +2178,29 @@ case 'passage_judgement':
             return;
           }
           break;
-          
+
         case 'ordering':
-          if (userAnswer.length === 0) {
-            this.showAlert('Cảnh báo', 'Vui lòng sắp xếp các mục!', 'warning');
+          const totalItems = originalQuestion.answers ? originalQuestion.answers.length : 0;
+          if (userAnswer.length < totalItems) {
+            this.showAlert('Cảnh báo', `Vui lòng sắp xếp tất cả ${totalItems} mục!`, 'warning');
             return;
           }
           break;
-          
+
         case 'matching':
           if (!userAnswer || userAnswer.length === 0) {
             this.showAlert('Cảnh báo', 'Vui lòng nối các cặp phù hợp!', 'warning');
             return;
           }
           break;
-          
+
+        case 'table':
+          if (!userAnswer || userAnswer.length === 0) {
+            this.showAlert('Cảnh báo', 'Vui lòng chọn ít nhất một đáp án!', 'warning');
+            return;
+          }
+          break;
+
         case 'statement_judgement':
           if (userAnswer.length === 0) {
             this.showAlert('Cảnh báo', 'Vui lòng chọn đáp án cho các câu nhận định!', 'warning');
@@ -1593,7 +2214,14 @@ case 'passage_judgement':
             return;
           }
           break;
-          
+
+        case 'image_click':
+          if (!userAnswer || userAnswer.length === 0) {
+            this.showAlert('Cảnh báo', 'Vui lòng nhấp vào ảnh để tạo điểm đánh dấu!', 'warning');
+            return;
+          }
+          break;
+
         default:
           this.showAlert('Lỗi', 'Loại câu hỏi chưa được hỗ trợ!', 'error');
           return;
@@ -1670,11 +2298,8 @@ case 'passage_judgement':
         
       case 'ordering':
         // Check if the order matches exactly
-        console.log('Ordering check - userAnswer:', userAnswer);
-        console.log('Ordering check - correctAnswers:', question.correctAnswers);
-        const isCorrect = userAnswer.length === question.correctAnswers.length &&
+      const isCorrect = userAnswer.length === question.correctAnswers.length &&
                          userAnswer.every((id, index) => id === question.correctAnswers[index]);
-        console.log('Ordering check - isCorrect:', isCorrect);
         return isCorrect;
         
       case 'matching':
@@ -1683,23 +2308,52 @@ case 'passage_judgement':
           const [left, right] = answer.split('-');
           return { left, right };
         });
-        
-        const correctMatches = question.correctPairs;
+
+        const correctMatches = question.correctAnswers;
         if (userMatches.length !== correctMatches.length) return false;
-        
-        return userMatches.every(userMatch => 
-          correctMatches.some(correctMatch => 
+
+        return userMatches.every(userMatch =>
+          correctMatches.some(correctMatch =>
             userMatch.left === correctMatch.left && userMatch.right === correctMatch.right
           )
         );
-        
+
+      case 'table':
+        // Check if all table selections are correct
+        const correctTableAnswers = question.correctAnswers;
+        if (userAnswer.length !== correctTableAnswers.length) return false;
+
+        return userAnswer.every(userSelection =>
+          correctTableAnswers.some(correct =>
+            userSelection.row === correct.row && userSelection.column === correct.column
+          )
+        );
+
       case 'statement_judgement':
         // Check each statement judgment
         return userAnswer.every(answer => {
-          const statement = question.statements.find(s => s.id === answer.statement);
-          return statement && statement.correct === (answer.value === 'true');
+          const statements = question.answers || question["row answers"];
+          const statement = statements.find(s => s.id === answer.statement);
+          return statement && statement.correctAnswers === answer.answer;
         });
-        
+
+      case 'image_click':
+        // Check if the marker position is within the correct area
+        if (userAnswer.length === 1 && question.correctAnswers && question.correctAnswers.length > 0) {
+          const marker = userAnswer[0];
+          const correctArea = question.correctAnswers[0];
+
+          // Check if marker center is within the correct area
+          const markerCenterX = marker.x + 15; // 15 is half of marker width (30px)
+          const markerCenterY = marker.y + 15; // 15 is half of marker height (30px)
+
+          return markerCenterX >= correctArea.x &&
+                 markerCenterX <= correctArea.x + correctArea.width &&
+                 markerCenterY >= correctArea.y &&
+                 markerCenterY <= correctArea.y + correctArea.height;
+        }
+        return false;
+
       case 'passage_judgement':
         // Check each question judgment
         return userAnswer.every(answer => {
@@ -1730,6 +2384,9 @@ case 'passage_judgement':
         
       case 'statement_judgement':
         this.showStatementJudgementAnswerResult(isCorrect, question);
+        break;
+      case 'image_click':
+        this.showImageClickAnswerResult(isCorrect, question);
         break;
       case 'passage_judgement':
         this.showPassageJudgementAnswerResult(isCorrect, question);
@@ -1769,205 +2426,293 @@ case 'passage_judgement':
 
   showOrderingAnswerResult(isCorrect, question) {
     const container = document.getElementById('orderingContainer');
-    const orderedItems = container.querySelectorAll('.ordering-item');
-    
-    // Store user's order before disabling
-    const userOrder = Array.from(orderedItems).map(item => item.dataset.item);
-    
-    // Disable drag and drop
-    orderedItems.forEach(item => {
-      item.draggable = false;
-      item.style.cursor = 'default';
-      const dragHandle = item.querySelector('.drag-handle');
-      if (dragHandle) {
-        dragHandle.style.display = 'none';
+    const orderSelects = container.querySelectorAll('.order-select');
+
+    // Get user's selected order
+    const orderMap = new Map();
+    orderSelects.forEach(select => {
+      const itemId = select.dataset.item;
+      const order = select.value ? parseInt(select.value) : null;
+      orderMap.set(itemId, order);
+    });
+
+    // Sort items by their selected order
+    const sortedItems = Array.from(orderMap.entries())
+      .sort((a, b) => {
+        if (a[1] === null) return 1;
+        if (b[1] === null) return -1;
+        return a[1] - b[1];
+      })
+      .map(entry => entry[0]);
+
+    // Highlight correct/incorrect dropdowns
+    orderSelects.forEach(select => {
+      const itemId = select.dataset.item;
+      const userPosition = sortedItems.indexOf(itemId) + 1;
+      const correctPosition = question.correctAnswers.indexOf(itemId) + 1;
+
+      select.disabled = true;
+      select.style.cursor = 'default';
+
+      if (userPosition === correctPosition) {
+        // Correct position - highlight green
+        select.style.borderColor = '#10b981';
+        select.style.backgroundColor = '#d1fae5';
+        select.style.color = '#065f46';
+      } else {
+        // Incorrect position - highlight red
+        select.style.borderColor = '#ef4444';
+        select.style.backgroundColor = '#fee2e2';
+        select.style.color = '#991b1b';
       }
     });
-    
-    // Rebuild container to show correct order with indicators
-    container.innerHTML = '';
-    
-    question.correctAnswers.forEach((correctItemId, index) => {
-      const originalItem = Array.from(orderedItems).find(item => item.dataset.item === correctItemId);
-      if (originalItem) {
-        const clonedItem = originalItem.cloneNode(true);
-        clonedItem.classList.remove('dragging');
-        clonedItem.draggable = false;
-        clonedItem.style.cursor = 'default';
-        
-        // Update number to show correct position
-        const numberElement = clonedItem.querySelector('.item-number');
-        if (numberElement) {
-          numberElement.textContent = index + 1;
-        }
-        
-        // Hide drag handle
-        const dragHandle = clonedItem.querySelector('.drag-handle');
-        if (dragHandle) {
-          dragHandle.style.display = 'none';
-        }
-        
-        // Check if user had this item in correct position
-        const userPosition = userOrder.indexOf(correctItemId);
-        const wasCorrect = userPosition === index;
-        
-        if (wasCorrect) {
-          clonedItem.classList.add('correct');
-        } else {
-          clonedItem.classList.add('incorrect');
-        }
-        
-        container.appendChild(clonedItem);
-      }
-    });
-    
+
     // Add a result message explaining the correct order
     const resultDiv = document.createElement('div');
     resultDiv.className = 'ordering-result';
     resultDiv.innerHTML = `
-      <div style="margin-top: 1rem; padding: 1rem; background: #f0f9ff; border-radius: 8px; border-left: 4px solid #3b82f6;">
-        <p style="margin: 0; color: #1e3a8a; font-weight: 500;">
-          ${isCorrect ? '✅ Bạn đã sắp xếp đúng thứ tự!' : '❌ Thứ tự đúng như sau:'}
+      <div style="margin-top: 1rem; padding: 1rem; background: ${isCorrect ? '#d1fae5' : '#fee2e2'}; border-radius: 8px; border-left: 4px solid ${isCorrect ? '#10b981' : '#ef4444'};">
+        <p style="margin: 0; color: ${isCorrect ? '#065f46' : '#991b1b'}; font-weight: 500;">
+          ${isCorrect ? '✅ Chính xác! Bạn đã sắp xếp đúng thứ tự.' : '❌ Sai rồi!'}
         </p>
-        <p style="margin: 0.5rem 0 0 0; color: #64748b; font-size: 0.9rem;">
-          Thứ tự đúng: ${question.correctAnswers.map((id, index) => {
-            const item = question.answers.find(item => item.id === id);
-            return `${index + 1}. ${item ? item.text : id}`;
-          }).join(' → ')}
-        </p>
+        ${!isCorrect ? `
+          <p style="margin: 0.5rem 0 0 0; color: #991b1b; font-size: 0.9rem;">
+            <strong>Thứ tự đúng:</strong>
+          </p>
+          <ol style="margin: 0.5rem 0 0 0; padding-left: 1.5rem; color: #991b1b;">
+            ${question.correctAnswers.map((id, index) => {
+              const item = question.answers.find(a => a.id === id);
+              return `<li style="margin-bottom: 0.25rem;">${item ? item.text : id}</li>`;
+            }).join('')}
+          </ol>
+        ` : ''}
       </div>
     `;
-    
     container.appendChild(resultDiv);
   }
 
   showMatchingAnswerResult(isCorrect, question) {
+    // Check if this is a complex matching question (table layout)
+    const isComplexMatching = question.leftItems && question.leftItems.some(item => item.text.includes('Chọn'));
+    const complexMatchingTable = document.querySelector('.complex-matching-table');
+
+    if (isComplexMatching && complexMatchingTable) {
+      // Handle complex matching (table layout)
+      const selects = document.querySelectorAll('.complex-matching-select');
+
+      // Disable all selects
+      selects.forEach(select => {
+        select.disabled = true;
+        const leftId = select.dataset.left;
+        const selectedRightId = select.value;
+
+        if (selectedRightId) {
+          const isCorrectMatch = question.correctAnswers.some(correct =>
+            correct.left === leftId && correct.right === selectedRightId
+          );
+
+          // Highlight the select based on correctness
+          if (isCorrectMatch) {
+            select.style.borderColor = '#10b981';
+            select.style.backgroundColor = '#d1fae5';
+          } else {
+            select.style.borderColor = '#ef4444';
+            select.style.backgroundColor = '#fee2e2';
+          }
+        }
+      });
+
+      // Show result message after table
+      const correctCount = this.currentMatches ? this.currentMatches.filter(match =>
+        question.correctAnswers.some(correct =>
+          correct.left === match.left && correct.right === match.right
+        )
+      ).length : 0;
+
+      const wrapper = document.querySelector('.complex-matching-wrapper');
+      if (wrapper) {
+        // Remove existing result if any
+        const existingResult = wrapper.querySelector('.complex-matching-result');
+        if (existingResult) {
+          existingResult.remove();
+        }
+
+        // Add result message
+        const resultDiv = document.createElement('div');
+        resultDiv.className = 'complex-matching-result';
+        resultDiv.style.marginTop = '1rem';
+        resultDiv.innerHTML = `
+          <div style="padding: 1rem; background: ${isCorrect ? '#d1fae5' : '#fee2e2'}; border-radius: 8px; border-left: 4px solid ${isCorrect ? '#10b981' : '#ef4444'};">
+            <p style="margin: 0; color: ${isCorrect ? '#065f46' : '#991b1b'}; font-weight: 600;">
+              ${isCorrect ? '✅ Hoàn thành! Bạn đã chọn đúng tất cả các đáp án.' : `⚠️ Đúng ${correctCount}/${question.correctAnswers.length} đáp án.`}
+            </p>
+            ${!isCorrect ? `
+              <p style="margin: 0.5rem 0 0 0; color: #64748b; font-size: 0.9rem;">
+                Đáp án đúng: ${question.correctAnswers.map(match => {
+                  const leftItem = question.leftItems.find(item => item.id === match.left);
+                  const rightItem = question.rightItems.find(item => item.id === match.right);
+                  return `${leftItem?.text || match.left} → ${rightItem?.text || match.right}`;
+                }).join(', ')}
+              </p>
+            ` : ''}
+          </div>
+        `;
+        wrapper.appendChild(resultDiv);
+      }
+      return;
+    }
+
+    // Handle standard drag-drop matching
     const dropZones = document.querySelectorAll('.drop-zone');
     const statusDiv = document.getElementById('dragDropStatus');
-    
+
     // Disable further dragging
     const draggableItems = document.querySelectorAll('.draggable-item');
     const draggableFromRight = document.querySelectorAll('.draggable-from-right');
-    
+
     draggableItems.forEach(item => {
       item.draggable = false;
       item.style.cursor = 'default';
     });
-    
+
     draggableFromRight.forEach(item => {
       item.draggable = false;
       item.style.cursor = 'default';
     });
-    
+
     // Hide return zone
     const returnZone = document.getElementById('leftReturnZone');
     if (returnZone) {
       returnZone.style.display = 'none';
     }
-    
-    // Update drop zones with correct/incorrect colors
+
+    // Update drop zones with correct/incorrect colors (handle multiple items per zone)
     dropZones.forEach(zone => {
       const targetId = zone.dataset.target;
       const droppedItem = zone.querySelector('.dropped-item');
       const emptyPlaceholder = zone.querySelector('.empty-placeholder');
-      
+
       if (droppedItem.style.display === 'flex' && droppedItem.querySelector('.draggable-from-right')) {
-        // Find the match for this zone
-        const match = this.currentMatches ? this.currentMatches.find(m => m.right === targetId) : null;
-        
-        if (match) {
-          const isCorrectMatch = question.correctPairs.some(correct => 
-            correct.left === match.left && correct.right === match.right
+        // Find all matches for this zone
+        const zoneMatches = this.currentMatches ? this.currentMatches.filter(m => m.right === targetId) : [];
+
+        if (zoneMatches.length > 0) {
+          // Check if all matches in this zone are correct
+          const allCorrect = zoneMatches.every(match =>
+            question.correctAnswers.some(correct =>
+              correct.left === match.left && correct.right === match.right
+            )
           );
-          
-          const draggableElement = droppedItem.querySelector('.draggable-from-right');
-          if (draggableElement) {
+
+          // Update zone background based on overall correctness
+          if (allCorrect) {
+            zone.style.background = '#d1fae5';
+            zone.style.borderColor = '#10b981';
+          } else {
+            zone.style.background = '#fee2e2';
+            zone.style.borderColor = '#ef4444';
+          }
+
+          // Update each individual item in the zone
+          const draggableElements = droppedItem.querySelectorAll('.draggable-from-right');
+          draggableElements.forEach(draggableElement => {
+            const itemId = draggableElement.dataset.item;
+            const isCorrectMatch = question.correctAnswers.some(correct =>
+              correct.left === itemId && correct.right === targetId
+            );
+
             if (isCorrectMatch) {
-              zone.style.background = '#d1fae5';
-              zone.style.borderColor = '#10b981';
               draggableElement.style.background = 'linear-gradient(135deg, #10b981, #34d399)';
             } else {
-              zone.style.background = '#fee2e2';
-              zone.style.borderColor = '#ef4444';
               draggableElement.style.background = 'linear-gradient(135deg, #ef4444, #f87171)';
             }
-          }
+          });
         }
       } else {
-        // Show correct answer for empty zones
-        const correctMatch = question.correctPairs.find(correct => correct.right === targetId);
-        if (correctMatch) {
-          const leftItem = question.leftItems.find(item => item.id === correctMatch.left);
-          
+        // Show correct answers for empty zones (may be multiple)
+        const correctMatches = question.correctAnswers.filter(correct => correct.right === targetId);
+        if (correctMatches.length > 0) {
           emptyPlaceholder.style.display = 'none';
           droppedItem.style.display = 'flex';
-          droppedItem.innerHTML = `
-            <div style="background: linear-gradient(135deg, #6b7280, #9ca3af); 
-                         color: white; 
-                         border-radius: 6px; 
-                         padding: 0.5rem 0.75rem; 
-                         display: flex; 
-                         align-items: center; 
-                         gap: 0.5rem;
-                         box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-                         opacity: 0.7;
-                         width: 100%;">
+          droppedItem.style.flexDirection = 'column';
+          droppedItem.style.gap = '0.5rem';
+          droppedItem.innerHTML = '';
+
+          correctMatches.forEach(correctMatch => {
+            const leftItem = question.leftItems.find(item => item.id === correctMatch.left);
+            const itemDiv = document.createElement('div');
+            itemDiv.style.cssText = `
+              background: linear-gradient(135deg, #6b7280, #9ca3af);
+              color: white;
+              border-radius: 6px;
+              padding: 0.5rem 0.75rem;
+              display: flex;
+              align-items: center;
+              gap: 0.5rem;
+              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+              opacity: 0.7;
+              width: 100%;
+            `;
+            itemDiv.innerHTML = `
               <div style="display: flex; align-items: center; gap: 0.5rem; justify-content: space-between;">
                 <div style="display: flex; align-items: center; gap: 0.5rem;">
-                  <span style="background: rgba(255,255,255,0.2); 
-                               width: 16px; 
-                               height: 16px; 
-                               border-radius: 50%; 
-                               display: flex; 
-                               align-items: center; 
-                               justify-content: center; 
-                               font-size: 0.6rem; 
+                  <span style="background: rgba(255,255,255,0.2);
+                               width: 16px;
+                               height: 16px;
+                               border-radius: 50%;
+                               display: flex;
+                               align-items: center;
+                               justify-content: center;
+                               font-size: 0.6rem;
                                font-weight: bold;">?</span>
                   <span style="font-size: 0.9rem; font-weight: 500;">${leftItem?.text || correctMatch.left}</span>
                 </div>
-                <span style="background: rgba(255,255,255,0.2); 
-                             width: 16px; 
-                             height: 16px; 
-                             border-radius: 50%; 
-                             display: flex; 
-                             align-items: center; 
-                             justify-content: center; 
-                             font-size: 0.6rem; 
+                <span style="background: rgba(255,255,255,0.2);
+                             width: 16px;
+                             height: 16px;
+                             border-radius: 50%;
+                             display: flex;
+                             align-items: center;
+                             justify-content: center;
+                             font-size: 0.6rem;
                              font-weight: bold;">✓</span>
               </div>
-            </div>
-          `;
-          
+            `;
+            droppedItem.appendChild(itemDiv);
+          });
+
           zone.style.background = '#f3f4f6';
           zone.style.borderColor = '#9ca3af';
           zone.style.borderStyle = 'solid';
         }
       }
     });
-    
+
     // Show result message
-    const correctCount = this.currentMatches ? this.currentMatches.filter(match => 
-      question.correctPairs.some(correct => 
+    const correctCount = this.currentMatches ? this.currentMatches.filter(match =>
+      question.correctAnswers.some(correct =>
         correct.left === match.left && correct.right === match.right
       )
     ).length : 0;
-    
-    statusDiv.innerHTML = `
-      <div style="padding: 1rem; background: ${isCorrect ? '#d1fae5' : '#fee2e2'}; border-radius: 8px; border-left: 4px solid ${isCorrect ? '#10b981' : '#ef4444'};">
-        <p style="margin: 0; color: ${isCorrect ? '#065f46' : '#991b1b'}; font-weight: 600;">
-          ${isCorrect ? '✅ Hoàn thành! Bạn đã kéo thả đúng tất cả các cặp.' : `⚠️ Đúng ${correctCount}/${question.correctPairs.length} cặp.`}
-        </p>
-        ${!isCorrect ? `
-          <p style="margin: 0.5rem 0 0 0; color: #64748b; font-size: 0.9rem;">
-            Các cặp đúng: ${question.correctPairs.map(match => {
-              const leftItem = question.leftItems.find(item => item.id === match.left);
-              const rightItem = question.rightItems.find(item => item.id === match.right);
-              return `${leftItem?.text || match.left} → ${rightItem?.text || match.right}`;
-            }).join(', ')}
+
+    if (statusDiv) {
+      statusDiv.innerHTML = `
+        <div style="padding: 1rem; background: ${isCorrect ? '#d1fae5' : '#fee2e2'}; border-radius: 8px; border-left: 4px solid ${isCorrect ? '#10b981' : '#ef4444'};">
+          <p style="margin: 0; color: ${isCorrect ? '#065f46' : '#991b1b'}; font-weight: 600;">
+            ${isCorrect ? '✅ Hoàn thành! Bạn đã kéo thả đúng tất cả các cặp.' : `⚠️ Đúng ${correctCount}/${question.correctAnswers.length} cặp.`}
           </p>
-        ` : ''}
-      </div>
-    `;
+          ${!isCorrect ? `
+            <p style="margin: 0.5rem 0 0 0; color: #64748b; font-size: 0.9rem;">
+              Các cặp đúng: ${question.correctAnswers.map(match => {
+                const leftItem = question.leftItems.find(item => item.id === match.left);
+                const rightItem = question.rightItems.find(item => item.id === match.right);
+                return `${leftItem?.text || match.left} → ${rightItem?.text || match.right}`;
+              }).join(', ')}
+            </p>
+          ` : ''}
+        </div>
+      `;
+    }
   }
 
   showStatementJudgementAnswerResult(isCorrect, question) {
@@ -1975,16 +2720,31 @@ case 'passage_judgement':
     
     statementItems.forEach(item => {
       const statementId = item.dataset.statement;
-      const statement = question.statements.find(s => s.id === statementId);
+      const statements = question.answers || question["row answers"];
+      const statement = statements.find(s => s.id === statementId);
       const selectedOption = item.querySelector('.statement-option.selected-true, .statement-option.selected-false');
       
-      if (statement && selectedOption) {
-        const isCorrect = statement.correct === (selectedOption.dataset.value === 'true');
+      if (statement) {
+        const correctValue = statement.correctAnswers ? 'true' : 'false';
+        const correctOption = item.querySelector(`.statement-option[data-value="${correctValue}"]`);
         
-        if (isCorrect) {
-          selectedOption.classList.add('correct');
+        if (selectedOption) {
+          const isCorrect = statement.correctAnswers === (selectedOption.dataset.value === 'true');
+          
+          if (isCorrect) {
+            selectedOption.classList.add('correct');
+          } else {
+            selectedOption.classList.add('incorrect');
+            // Highlight the correct answer
+            if (correctOption) {
+              correctOption.classList.add('correct');
+            }
+          }
         } else {
-          selectedOption.classList.add('incorrect');
+          // No selection - show the correct answer
+          if (correctOption) {
+            correctOption.classList.add('correct');
+          }
         }
       }
     });
@@ -2037,9 +2797,90 @@ case 'passage_judgement':
     });
   }
 
+  showImageClickAnswerResult(isCorrect, question) {
+    const questionImage = document.getElementById('questionImage');
+    const draggableMarker = document.getElementById('draggableMarker');
+    const imageWrapper = questionImage.parentElement;
+
+    // Disable further interaction
+    questionImage.style.cursor = 'default';
+    draggableMarker.style.cursor = 'default';
+    draggableMarker.draggable = false;
+
+    // Calculate scale factor
+    const getScaleFactor = () => {
+      const naturalWidth = questionImage.naturalWidth;
+      const displayedWidth = questionImage.getBoundingClientRect().width;
+      return naturalWidth > 0 ? displayedWidth / naturalWidth : 1;
+    };
+
+    const scale = getScaleFactor();
+
+    // Convert natural coordinates to displayed coordinates
+    const toDisplayedCoords = (naturalX, naturalY, naturalWidth, naturalHeight) => {
+      return {
+        x: naturalX * scale,
+        y: naturalY * scale,
+        width: naturalWidth * scale,
+        height: naturalHeight * scale
+      };
+    };
+
+    // Show the correct area
+    if (question.correctAnswers && question.correctAnswers.length > 0) {
+      const correctArea = question.correctAnswers[0];
+      const displayedArea = toDisplayedCoords(correctArea.x, correctArea.y, correctArea.width, correctArea.height);
+
+      const correctAreaDiv = document.createElement('div');
+      correctAreaDiv.style.cssText = `
+        position: absolute;
+        left: ${displayedArea.x}px;
+        top: ${displayedArea.y}px;
+        width: ${displayedArea.width}px;
+        height: ${displayedArea.height}px;
+        border: 3px solid #10b981;
+        background: rgba(16, 185, 129, 0.2);
+        pointer-events: none;
+        z-index: 5;
+      `;
+
+      // Add label
+      const label = document.createElement('div');
+      label.style.cssText = `
+        position: absolute;
+        top: -30px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #10b981;
+        color: white;
+        padding: 4px 8px;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: bold;
+        white-space: nowrap;
+      `;
+      label.textContent = 'Đáp án đúng';
+      correctAreaDiv.appendChild(label);
+
+      imageWrapper.appendChild(correctAreaDiv);
+    }
+
+    // Change marker color based on correctness
+    if (isCorrect) {
+      draggableMarker.style.background = '#10b981';
+      draggableMarker.style.borderColor = '#ffffff';
+    } else {
+      draggableMarker.style.background = '#ef4444';
+      draggableMarker.style.borderColor = '#ffffff';
+    }
+  }
+
   loadNextQuestion() {
+    // Do NOT auto-save when navigating - answers are already saved when user interacts
+    // this.autoSaveCurrentAnswer();
+
     this.currentQuestionIndex++;
-    
+
     if (this.currentQuestionIndex < this.currentQuiz.questions.length) {
       this.loadQuestion();
     } else {
@@ -2053,6 +2894,9 @@ case 'passage_judgement':
   }
 
   loadPreviousQuestion() {
+    // Do NOT auto-save when navigating - answers are already saved when user interacts
+    // this.autoSaveCurrentAnswer();
+
     if (this.currentQuestionIndex > 0) {
       this.currentQuestionIndex--;
       this.loadQuestion();
@@ -2073,12 +2917,30 @@ case 'passage_judgement':
         'practice': 'PRACTICE'
       };
 
+      // Calculate time taken
+      const timeTaken = this.quizStartTime ? Date.now() - this.quizStartTime : 0;
+      const minutes = Math.floor(timeTaken / 60000);
+      const seconds = Math.floor((timeTaken % 60000) / 1000);
+      const timeString = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+
+      // Extract level from quizId or title
+      let quizLevel = 1;
+      if (this.currentQuiz.quizId) {
+        const levelMatch = this.currentQuiz.quizId.match(/quiz_(\d+)/);
+        if (levelMatch) {
+          quizLevel = parseInt(levelMatch[1]);
+        }
+      }
+
       const resultData = {
         studentName: userData.fullName,
         typeExam: typeExamMap[this.quizMode] || 'TRAINING',
         class: userData.class,
         school: userData.school,
+        ic3Level: parseInt(this.selectedLevel) || 1,
+        level: quizLevel,
         score: score,
+        time: timeString,
         answers: answers
       };
 
@@ -2164,6 +3026,7 @@ case 'passage_judgement':
           <p style="margin: 0; color: #374151;">
             ${percentage >= 80 ? '🌟 Xuất sắc! Bạn đã làm rất tốt.' : 
               percentage >= 60 ? '👍 Khá tốt! Hãy tiếp tục cố gắng.' : 
+              percentage <= 20 ? '😡 Quá ngu! Lo ôn kĩ rồi hãy làm lại' : 
               '💪 Cần cố gắng nhiều hơn! Hãy ôn tập lại kiến thức.'}
           </p>
         </div>
@@ -2242,33 +3105,35 @@ case 'passage_judgement':
             <div style="color: #1f2937; line-height: 1.6;">${question.question || question.title || 'Câu hỏi'}</div>
           </div>
           
-          <div style="margin-bottom: 1rem;">
-            <div style="color: #374151; font-weight: 600; margin-bottom: 0.5rem;">Câu trả lời của bạn:</div>
-            <div style="background: ${isAnswered ? '#f8fafc' : '#fef3c7'}; border: 2px solid ${isAnswered ? '#e2e8f0' : '#fcd34d'}; border-radius: 8px; padding: 0.75rem; color: ${isAnswered ? '#64748b' : '#92400e'};">
-              ${isAnswered ? this.formatUserAnswer(question, userAnswer) : 'Bạn chưa trả lời câu hỏi này (0 điểm)'}
-            </div>
-          </div>
-          
-          ${!isCorrect ? `
+          ${question.type !== 'image_click' ? `
             <div style="margin-bottom: 1rem;">
-              <div style="color: #374151; font-weight: 600; margin-bottom: 0.5rem;">Đáp án đúng:</div>
-              <div style="background: #dcfce7; border: 2px solid #10b981; border-radius: 8px; padding: 0.75rem; color: #166534;">
-                ${this.formatCorrectAnswer(question)}
+              <div style="color: #374151; font-weight: 600; margin-bottom: 0.5rem;">Câu trả lời của bạn:</div>
+              <div style="background: ${isAnswered ? '#f8fafc' : '#fef3c7'}; border: 2px solid ${isAnswered ? '#e2e8f0' : '#fcd34d'}; border-radius: 8px; padding: 0.75rem; color: ${isAnswered ? '#64748b' : '#92400e'};">
+                ${isAnswered ? this.formatUserAnswer(question, userAnswer) : 'Bạn chưa trả lời câu hỏi này (0 điểm)'}
               </div>
             </div>
+            
+            ${!isCorrect ? `
+              <div style="margin-bottom: 1rem;">
+                <div style="color: #374151; font-weight: 600; margin-bottom: 0.5rem;">Đáp án đúng:</div>
+                <div style="background: #dcfce7; border: 2px solid #10b981; border-radius: 8px; padding: 0.75rem; color: #166534;">
+                  ${this.formatCorrectAnswer(question)}
+                </div>
+              </div>
+            ` : ''}
           ` : ''}
           
-          ${question.answers && Array.isArray(question.answers) ? `
+          ${question.type !== 'image_click' && question.answers && Array.isArray(question.answers) ? `
             <div style="margin-bottom: 1rem;">
               <div style="color: #374151; font-weight: 600; margin-bottom: 0.5rem;">Chi tiết các lựa chọn:</div>
               <div style="display: flex; flex-direction: column; gap: 0.5rem;">
                 ${question.answers.map(option => {
-                  const isCorrectAnswer = question.correctAnswers.includes(option.id);
+                  const isCorrectAnswer = question.correctAnswers && question.correctAnswers.includes(option.id);
                   const isSelected = userAnswer && userAnswer.includes(option.id);
-                  
+
                   let optionStyle = '';
                   let icon = '';
-                  
+
                   if (isCorrectAnswer) {
                     optionStyle = 'background: #dcfce7; border-color: #10b981; color: #166534;';
                     icon = '✅ ';
@@ -2279,13 +3144,29 @@ case 'passage_judgement':
                     optionStyle = 'background: #f8fafc; border-color: #e2e8f0; color: #64748b;';
                     icon = '';
                   }
-                  
+
                   return `
                     <div style="border: 2px solid; border-radius: 8px; padding: 0.75rem; ${optionStyle}">
                       ${icon}${option.text}
                     </div>
                   `;
                 }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${question.type === 'image_click' ? `
+            <div style="margin-bottom: 1rem;">
+              <div style="color: #374151; font-weight: 600; margin-bottom: 0.5rem;">Ảnh câu hỏi:</div>
+              <div style="position: relative; display: inline-block; max-width: 100%;" id="reviewImageContainer_${index}">
+                <img src="${question.image}" alt="Question image" id="reviewImage_${index}" style="max-width: 100%; height: auto; display: block; border-radius: 8px;">
+                ${question.correctAnswers && question.correctAnswers.length > 0 ? `
+                  <div id="reviewCorrectArea_${index}" style="position: absolute;
+                         border: 3px solid #10b981;
+                         background: rgba(16, 185, 129, 0.2);
+                         pointer-events: none;">
+                  </div>
+                ` : ''}
               </div>
             </div>
           ` : ''}
@@ -2310,12 +3191,763 @@ case 'passage_judgement':
     // Update badge and populate modal content
     this.reviewIncorrectBadge.textContent = incorrectCount;
     this.reviewModalContent.innerHTML = reviewHTML;
-    this.showReviewModal();
+
+    // Handle image_click scaling after HTML is rendered
+    setTimeout(() => {
+      this.currentQuiz.questions.forEach((question, index) => {
+        if (question.type === 'image_click' && question.correctAnswers && question.correctAnswers.length > 0) {
+          const img = document.getElementById(`reviewImage_${index}`);
+          const correctArea = document.getElementById(`reviewCorrectArea_${index}`);
+
+          if (img && correctArea) {
+            // Wait for image to load completely
+            const updateScale = () => {
+              // Ensure image has dimensions
+              if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+                // Try again after a short delay
+                setTimeout(updateScale, 50);
+                return;
+              }
+
+              const naturalWidth = img.naturalWidth;
+              const displayedWidth = img.getBoundingClientRect().width;
+              const scale = naturalWidth > 0 ? displayedWidth / naturalWidth : 1;
+
+              const correctAreaCoords = question.correctAnswers[0];
+              correctArea.style.left = `${correctAreaCoords.x * scale}px`;
+              correctArea.style.top = `${correctAreaCoords.y * scale}px`;
+              correctArea.style.width = `${correctAreaCoords.width * scale}px`;
+              correctArea.style.height = `${correctAreaCoords.height * scale}px`;
+            };
+
+            img.onload = updateScale;
+
+            // If image already loaded
+            if (img.complete) {
+              updateScale();
+            }
+          }
+        }
+      });
+    }, 100);
+
+    // Use new review interface instead of modal
+    this.showReviewInterface();
+  }
+
+  showReviewInterface() {
+    console.log('showReviewInterface called');
+
+    // Hide quiz interface
+    this.quizContainer.style.display = 'none';
+    document.body.style.overflow = 'auto';
+
+    // Show review container
+    const reviewContainer = document.getElementById('reviewContainer');
+    if (!reviewContainer) {
+      console.error('Review container not found');
+      this.showAlert('Lỗi', 'Không tìm thấy giao diện xem lại.', 'error');
+      return;
+    }
+
+    console.log('Creating review interface HTML...');
+
+    // Create review interface HTML directly
+    reviewContainer.innerHTML = `
+        <div class="quiz-container">
+            <div class="quiz-header">
+                <div class="quiz-info">
+                    <h3 id="reviewQuizTitle">Xem lại bài làm</h3>
+                </div>
+                <div class="quiz-progress">
+                    <span id="reviewQuestionCounter">Câu 1/10</span>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="reviewProgressFill"></div>
+                    </div>
+                </div>
+                <div class="quiz-header-buttons">
+                    <button class="quit-btn" id="reviewQuitBtn" title="Thoát">Thoát</button>
+                </div>
+            </div>
+
+            <div class="quiz-content">
+                <div class="quiz-toc-wrapper">
+                    <button class="toc-btn toc-btn-card" id="reviewTableOfContentsBtn" title="Mục lục">📋 Mục lục</button>
+                </div>
+                <div class="quiz-main">
+                    <div class="question-container" id="reviewQuestionContainer">
+                        <!-- Question will be dynamically loaded here -->
+                    </div>
+                </div>
+
+                <div class="quiz-actions">
+                    <button class="prev-btn" id="reviewPrevQuestion">Lùi</button>
+                    <button class="next-btn" id="reviewNextQuestion">Tiếp theo</button>
+                    <button class="restart-btn" id="reviewRestartBtn">Làm lại</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table of Contents Modal for Review -->
+        <div class="modal-overlay" id="reviewTableOfContentsModal" style="display: none;">
+            <div class="modal-container toc-modal">
+                <div class="modal-header">
+                    <h3>📋 Mục lục câu hỏi</h3>
+                    <button class="close-btn" id="reviewCloseTableOfContents">&times;</button>
+                </div>
+                <div class="modal-content">
+                    <div class="toc-stats-container">
+                        <div class="toc-stat-card">
+                            <div class="toc-stat-icon">📊</div>
+                            <div class="toc-stat-info">
+                                <span class="toc-stat-label">Tổng số câu</span>
+                                <span class="toc-stat-value" id="reviewTocTotalQuestions">0</span>
+                            </div>
+                        </div>
+                        <div class="toc-stat-card correct">
+                            <div class="toc-stat-icon">✅</div>
+                            <div class="toc-stat-info">
+                                <span class="toc-stat-label">Đúng</span>
+                                <span class="toc-stat-value" id="reviewTocCorrectCount">0</span>
+                            </div>
+                        </div>
+                        <div class="toc-stat-card incorrect">
+                            <div class="toc-stat-icon">❌</div>
+                            <div class="toc-stat-info">
+                                <span class="toc-stat-label">Sai</span>
+                                <span class="toc-stat-value" id="reviewTocIncorrectCount">0</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="toc-filter-section">
+                        <label class="toc-filter-checkbox" for="reviewTocFilterIncorrect">
+                            <input type="checkbox" id="reviewTocFilterIncorrect">
+                            <span class="checkbox-custom"></span>
+                            <span class="filter-content">
+                                <span class="filter-icon">❌</span>
+                                <span class="filter-text">
+                                    <span class="text-unchecked">Chỉ hiện câu sai</span>
+                                    <span class="text-checked">Hiện tất cả câu hỏi</span>
+                                </span>
+                                <span class="filter-badge" id="reviewTocIncorrectBadge">0</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="toc-list" id="reviewTocQuestionList">
+                        <!-- Question list will be dynamically added here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    reviewContainer.style.display = 'flex';
+
+    console.log('ReviewContainer displayed');
+
+    // Initialize review state
+    this.reviewCurrentQuestionIndex = 0;
+    this.reviewFilterActive = false;
+
+    // Calculate stats
+    const totalQuestions = this.currentQuiz.questions.length;
+    let correctCount = 0;
+    let incorrectCount = 0;
+
+    this.currentQuiz.questions.forEach((question, index) => {
+      const userAnswer = this.userAnswers[index];
+      const isAnswered = userAnswer && userAnswer.length > 0;
+      if (isAnswered) {
+        if (this.checkAnswer(question, userAnswer)) {
+          correctCount++;
+        } else {
+          incorrectCount++;
+        }
+      }
+    });
+
+    console.log('Stats calculated:', { totalQuestions, correctCount, incorrectCount });
+
+    // Update TOC stats
+    const tocTotal = document.getElementById('reviewTocTotalQuestions');
+    const tocCorrect = document.getElementById('reviewTocCorrectCount');
+    const tocIncorrect = document.getElementById('reviewTocIncorrectCount');
+    const tocBadge = document.getElementById('reviewTocIncorrectBadge');
+
+    console.log('TOC elements:', { tocTotal, tocCorrect, tocIncorrect, tocBadge });
+
+    if (tocTotal) tocTotal.textContent = totalQuestions;
+    if (tocCorrect) tocCorrect.textContent = correctCount;
+    if (tocIncorrect) tocIncorrect.textContent = incorrectCount;
+    if (tocBadge) tocBadge.textContent = incorrectCount;
+
+    console.log('Loading first review question...');
+    // Load first review question
+    this.loadReviewQuestion();
+
+    // Add event listeners
+    const quitBtn = document.getElementById('reviewQuitBtn');
+    const restartBtn = document.getElementById('reviewRestartBtn');
+    const nextBtn = document.getElementById('reviewNextQuestion');
+    const prevBtn = document.getElementById('reviewPrevQuestion');
+    const tocBtn = document.getElementById('reviewTableOfContentsBtn');
+    const closeTocBtn = document.getElementById('reviewCloseTableOfContents');
+    const filterCheckbox = document.getElementById('reviewTocFilterIncorrect');
+
+    console.log('Adding event listeners...');
+    if (quitBtn) quitBtn.onclick = () => this.hideReviewInterface();
+    if (restartBtn) restartBtn.onclick = () => {
+      this.hideReviewInterface();
+      this.restartCurrentQuiz();
+    };
+    if (nextBtn) nextBtn.onclick = () => this.loadNextReviewQuestion();
+    if (prevBtn) prevBtn.onclick = () => this.loadPreviousReviewQuestion();
+    if (tocBtn) tocBtn.onclick = () => this.showReviewTableOfContents();
+    if (closeTocBtn) closeTocBtn.onclick = () => this.hideReviewTableOfContents();
+    if (filterCheckbox) filterCheckbox.onclick = () => {
+      this.reviewFilterActive = document.getElementById('reviewTocFilterIncorrect').checked;
+      this.showReviewTableOfContents();
+    };
+
+    console.log('Review interface initialized successfully');
+  }
+
+  hideReviewInterface() {
+    const reviewContainer = document.getElementById('reviewContainer');
+    if (reviewContainer) {
+      reviewContainer.style.display = 'none';
+    }
+    this.quizContainer.style.display = 'flex';
+  }
+
+  loadReviewQuestion() {
+    const question = this.currentQuiz.questions[this.reviewCurrentQuestionIndex];
+    if (!question) return;
+
+    const userAnswer = this.userAnswers[this.reviewCurrentQuestionIndex];
+    const isAnswered = userAnswer && userAnswer.length > 0;
+    const isCorrect = isAnswered && this.checkAnswer(question, userAnswer);
+
+    // Update progress
+    const current = this.reviewCurrentQuestionIndex + 1;
+    const total = this.currentQuiz.questions.length;
+    document.getElementById('reviewQuestionCounter').textContent = `Câu ${current}/${total}`;
+    document.getElementById('reviewProgressFill').style.width = `${(current / total) * 100}%`;
+
+    // Render question with review mode
+    const questionHTML = this.generateReviewQuestionHTML(question, userAnswer, isAnswered, isCorrect);
+    document.getElementById('reviewQuestionContainer').innerHTML = questionHTML;
+
+    // Update button visibility
+    document.getElementById('reviewPrevQuestion').style.display = this.reviewCurrentQuestionIndex > 0 ? 'inline-block' : 'none';
+    document.getElementById('reviewNextQuestion').style.display = this.reviewCurrentQuestionIndex < total - 1 ? 'inline-block' : 'none';
+  }
+
+  loadNextReviewQuestion() {
+    if (this.reviewCurrentQuestionIndex < this.currentQuiz.questions.length - 1) {
+      this.reviewCurrentQuestionIndex++;
+      this.loadReviewQuestion();
+    }
+  }
+
+  loadPreviousReviewQuestion() {
+    if (this.reviewCurrentQuestionIndex > 0) {
+      this.reviewCurrentQuestionIndex--;
+      this.loadReviewQuestion();
+    }
+  }
+
+  generateReviewQuestionHTML(question, userAnswer, isAnswered, isCorrect) {
+    // Use the same question HTML generation as during quiz, but add review-specific classes
+    let html = '';
+
+    // Add question number and text
+    const questionNumber = this.reviewCurrentQuestionIndex + 1;
+    html += `<div class="question-header">
+      <span class="question-number">${questionNumber}.</span>
+      <span class="question-text">${question.question || question.title || 'Câu hỏi'}</span>
+    </div>`;
+
+    // Add passage if exists
+    if (question.passage && Array.isArray(question.passage)) {
+      html += `<div class="passage-container">`;
+      question.passage.forEach(p => {
+        html += `<div class="passage-text">${p}</div>`;
+      });
+      html += `</div>`;
+    }
+
+    // Generate options based on question type
+    switch (question.type) {
+      case 'single_choice':
+      case 'true_false':
+      case 'multiple_choice':
+        html += this.generateReviewOptionsHTML(question, userAnswer, isAnswered, isCorrect);
+        break;
+      case 'ordering':
+        html += this.generateReviewOrderingHTML(question, userAnswer, isAnswered, isCorrect);
+        break;
+      case 'matching':
+        html += this.generateReviewMatchingHTML(question, userAnswer, isAnswered, isCorrect);
+        break;
+      case 'table':
+        html += this.generateReviewTableHTML(question, userAnswer, isAnswered, isCorrect);
+        break;
+      case 'statement_judgement':
+        html += this.generateReviewStatementJudgementHTML(question, userAnswer, isAnswered, isCorrect);
+        break;
+      case 'image_click':
+        html += this.generateReviewImageClickHTML(question, userAnswer, isAnswered, isCorrect);
+        break;
+      default:
+        html += '<div class="error">Loại câu hỏi không được hỗ trợ trong chế độ xem lại</div>';
+    }
+
+    // Add answer summary
+    html += `
+      <div class="review-answer-summary">
+        <div class="review-summary-item ${isCorrect ? 'correct' : 'incorrect'}">
+          <span class="review-summary-label">Kết quả:</span>
+          <span class="review-summary-value">${!isAnswered ? 'Chưa làm' : (isCorrect ? 'Đúng ✅' : 'Sai ❌')}</span>
+        </div>
+        ${!isCorrect && isAnswered ? `
+          <div class="review-summary-item correct">
+            <span class="review-summary-label">Đáp án đúng:</span>
+            <span class="review-summary-value">${this.formatCorrectAnswer(question)}</span>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    return html;
+  }
+
+  generateReviewOptionsHTML(question, userAnswer, isAnswered, isCorrect) {
+    const answers = question.answers || [];
+    let html = '<div class="options-container';
+
+    // Add single-choice class for layout
+    if (question.type === 'single_choice') {
+      html += ' single-choice';
+    }
+
+    html += '">';
+
+    // Add left container for options
+    html += '<div class="options-left">';
+
+    answers.forEach(answer => {
+      const isSelected = isAnswered && userAnswer.includes(answer.id);
+      const isCorrectAnswer = question.correctAnswers && question.correctAnswers.includes(answer.id);
+
+      let className = 'option-item';
+      if (isSelected && isCorrectAnswer) {
+        className += ' correct-selected';
+      } else if (isSelected && !isCorrectAnswer) {
+        className += ' incorrect-selected';
+      } else if (!isSelected && isCorrectAnswer) {
+        className += ' correct-answer';
+      }
+
+      // For true/false questions, remove the parentheses
+      const labelText = question.type === 'true_false' ? '' : `${answer.id}.`;
+
+      html += `
+        <div class="${className}">
+          <span class="option-label">${labelText}</span>
+          <span class="option-text">${answer.text || answer}</span>
+          ${isSelected ? '<span class="option-badge selected">✓ Bạn chọn</span>' : ''}
+          ${isCorrectAnswer ? '<span class="option-badge correct">✓ Đúng</span>' : ''}
+        </div>
+      `;
+    });
+
+    html += '</div>';
+
+    // Add image on the right for single_choice questions
+    if (question.type === 'single_choice' && question.image) {
+      html += `
+        <div class="options-right">
+          <img src="${question.image}" alt="Question image" class="question-image-zoomable" onclick="window.zoomImage(this.src)">
+        </div>
+      `;
+    }
+
+    html += '</div>';
+
+    html += '</div>';
+    return html;
+  }
+
+  generateReviewOrderingHTML(question, userAnswer, isAnswered, isCorrect) {
+    const answers = question.answers || [];
+    let html = '<div class="ordering-container">';
+
+    if (isAnswered) {
+      // Show user's answer with correct/incorrect indicators
+      html += '<div class="ordering-section">';
+      html += '<h4>Đáp án của bạn:</h4>';
+      userAnswer.forEach((itemId, index) => {
+        const item = answers.find(a => a.id === itemId);
+        if (item) {
+          const isCorrectPosition = question.correctAnswers[index] === itemId;
+          html += `
+            <div class="ordering-item ${isCorrectPosition ? 'correct' : 'incorrect'}">
+              <span class="ordering-number">${index + 1}.</span>
+              <span class="ordering-text">${item.text || item}</span>
+              ${isCorrectPosition ? '<span class="ordering-badge correct">✓</span>' : '<span class="ordering-badge incorrect">✗</span>'}
+            </div>
+          `;
+        }
+      });
+      html += '</div>';
+    }
+
+    // Always show correct answer
+    html += '<div class="ordering-section correct-answer-section">';
+    html += '<h4>Đáp án đúng:</h4>';
+    question.correctAnswers.forEach((itemId, index) => {
+      const item = answers.find(a => a.id === itemId);
+      if (item) {
+        html += `
+          <div class="ordering-item correct">
+            <span class="ordering-number">${index + 1}.</span>
+            <span class="ordering-text">${item.text || item}</span>
+            <span class="ordering-badge correct">✓</span>
+          </div>
+        `;
+      }
+    });
+    html += '</div>';
+
+    html += '</div>';
+    return html;
+  }
+
+  generateReviewMatchingHTML(question, userAnswer, isAnswered, isCorrect) {
+    let html = '<div class="matching-container">';
+
+    // Parse userAnswer from string array to object array if needed
+    let parsedUserAnswer = [];
+    if (isAnswered && userAnswer && Array.isArray(userAnswer)) {
+      if (typeof userAnswer[0] === 'string') {
+        // Parse from string format "L1-R1" to object format {left: "L1", right: "R1"}
+        parsedUserAnswer = userAnswer.map(answer => {
+          const [left, right] = answer.split('-');
+          return { left, right };
+        });
+      } else {
+        // Already in object format
+        parsedUserAnswer = userAnswer;
+      }
+    }
+
+    // Show all left items with both user's answer and correct answer
+    if (question.leftItems && Array.isArray(question.leftItems)) {
+      question.leftItems.forEach(leftItem => {
+        const userMatch = parsedUserAnswer.find(m => m.left === leftItem.id);
+        const correctMatch = question.correctAnswers.find(ca => ca.left === leftItem.id);
+        const userRightId = userMatch ? userMatch.right : null;
+        const correctRightId = correctMatch ? correctMatch.right : null;
+        const userRightItem = userRightId ? question.rightItems.find(item => item.id === userRightId) : null;
+        const correctRightItem = correctRightId ? question.rightItems.find(item => item.id === correctRightId) : null;
+        const isCorrectMatch = userMatch && correctMatch && userMatch.right === correctMatch.right;
+
+        html += `
+          <div class="matching-row">
+            <div class="matching-left-item">
+              <span class="item-label">${leftItem.id}.</span>
+              ${leftItem.text ? `<span class="item-text">${leftItem.text}</span>` : ''}
+              ${leftItem.image ? `<img src="${leftItem.image}" alt="" style="max-width: 80px; max-height: 60px; object-fit: contain; display: block; margin-top: 0.25rem;" />` : ''}
+            </div>
+            <div class="matching-answers">
+              <div class="matching-answer-section user-answer">
+                <div class="answer-label">Bạn chọn:</div>
+                ${userRightItem ? `
+                  <div class="answer-content ${isCorrectMatch ? 'correct' : 'incorrect'}">
+                    <span class="item-label">${userRightItem.id}.</span>
+                    ${userRightItem.text ? `<span class="item-text">${userRightItem.text}</span>` : ''}
+                    ${userRightItem.image ? `<img src="${userRightItem.image}" alt="" style="max-width: 60px; max-height: 40px; object-fit: contain; display: inline-block; vertical-align: middle; margin-left: 0.5rem;" />` : ''}
+                    ${isCorrectMatch ? '<span class="match-badge correct">✓</span>' : '<span class="match-badge incorrect">✗</span>'}
+                  </div>
+                ` : '<div class="answer-content missing">Chưa chọn</div>'}
+              </div>
+              <div class="matching-answer-section correct-answer">
+                <div class="answer-label">Đáp án đúng:</div>
+                ${correctRightItem ? `
+                  <div class="answer-content">
+                    <span class="item-label">${correctRightItem.id}.</span>
+                    ${correctRightItem.text ? `<span class="item-text">${correctRightItem.text}</span>` : ''}
+                    ${correctRightItem.image ? `<img src="${correctRightItem.image}" alt="" style="max-width: 60px; max-height: 40px; object-fit: contain; display: inline-block; vertical-align: middle; margin-left: 0.5rem;" />` : ''}
+                  </div>
+                ` : '<div class="answer-content missing">N/A</div>'}
+              </div>
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    html += '</div>';
+    return html;
+  }
+
+  generateReviewTableHTML(question, userAnswer, isAnswered, isCorrect) {
+    let html = '<div class="table-container">';
+
+    // Create table with user selections and correct answers highlighted
+    html += '<table class="matching-table review-table">';
+    html += '<thead>';
+    html += '<tr>';
+    html += '<th>Câu hỏi</th>';
+    if (question["column options"]) {
+      question["column options"].forEach(col => {
+        html += `<th>${col.text}</th>`;
+      });
+    }
+    html += '</tr>';
+    html += '</thead>';
+    html += '<tbody>';
+
+    const rows = question["row answers"] || question.answers || [];
+    rows.forEach(row => {
+      const userSelection = isAnswered && userAnswer ? userAnswer.find(s => s.row === row.id) : null;
+      const correctSelection = question.correctAnswers.find(c => c.row === row.id);
+      const isRowCorrect = userSelection && correctSelection && userSelection.column === correctSelection.column;
+
+      html += `<tr class="${isRowCorrect ? 'correct-row' : (userSelection ? 'incorrect-row' : '')}">`;
+      html += `<td>${row.text}</td>`;
+
+      if (question["column options"]) {
+        question["column options"].forEach(col => {
+          const isUserSelected = userSelection && userSelection.column === col.id;
+          const isCorrect = correctSelection && correctSelection.column === col.id;
+          const cellClass = isUserSelected ? (isCorrect ? 'correct-cell' : 'incorrect-cell') : (isCorrect ? 'correct-answer-cell' : '');
+
+          html += `<td class="${cellClass}">`;
+          html += `<input type="radio" disabled ${isUserSelected ? 'checked' : ''}>`;
+          if (isCorrect) {
+            html += `<span class="correct-indicator">✓</span>`;
+          }
+          if (isUserSelected && !isCorrect) {
+            html += `<span class="incorrect-indicator">✗</span>`;
+          }
+          html += `</td>`;
+        });
+      }
+
+      html += '</tr>';
+    });
+
+    html += '</tbody>';
+    html += '</table>';
+    html += '</div>';
+    return html;
+  }
+
+  generateReviewStatementJudgementHTML(question, userAnswer, isAnswered, isCorrect) {
+    const statements = question.answers || question["row answers"] || [];
+    let html = '<div class="statement-container">';
+
+    statements.forEach(statement => {
+      const userSelection = isAnswered ? userAnswer.find(a => a.statement === statement.id) : null;
+      const isSelected = userSelection !== null;
+      const userValue = isSelected ? userSelection.answer : null;
+      const correctValue = statement.correctAnswers;
+
+      let className = 'statement-item';
+      if (isSelected && userValue === correctValue) {
+        className += ' correct';
+      } else if (isSelected && userValue !== correctValue) {
+        className += ' incorrect';
+      }
+
+      html += `
+        <div class="${className}">
+          <div class="statement-text">${statement.text}</div>
+          <div class="statement-options">
+            <span class="statement-option ${userValue === true ? 'selected' : ''} ${correctValue === true ? 'correct' : ''}">
+              Đúng ${userValue === true ? '(Bạn chọn)' : ''} ${correctValue === true ? '(Đúng)' : ''}
+            </span>
+            <span class="statement-option ${userValue === false ? 'selected' : ''} ${correctValue === false ? 'correct' : ''}">
+              Sai ${userValue === false ? '(Bạn chọn)' : ''} ${correctValue === false ? '(Đúng)' : ''}
+            </span>
+          </div>
+        </div>
+      `;
+    });
+
+    html += '</div>';
+    return html;
+  }
+
+  generateReviewImageClickHTML(question, userAnswer, isAnswered, isCorrect) {
+    let html = '<div class="image-click-container">';
+
+    if (question.image) {
+      const imageId = `reviewQuestionImage_${Date.now()}`;
+      const correctAnswersStr = JSON.stringify(question.correctAnswers || []);
+      const userAnswerStr = JSON.stringify(userAnswer || []);
+      const isAnsweredStr = isAnswered ? 'true' : 'false';
+
+      html += `<div class="image-wrapper">`;
+      html += `<img src="${question.image}" alt="Question image" id="${imageId}" data-correct-answers='${correctAnswersStr}' data-user-answer='${userAnswerStr}' data-is-answered='${isAnsweredStr}' onload="window.quizManager.scaleReviewImageClickAreas('${imageId}')">`;
+
+      // Placeholder divs that will be positioned after image loads
+      html += `<div id="reviewMarker_${imageId}" class="review-marker" style="display: none;">
+          <span class="marker-label">Bạn chọn</span>
+        </div>`;
+      html += `<div id="reviewCorrectArea_${imageId}" class="review-correct-area" style="display: none;">
+          <span class="correct-area-label">Đáp án đúng</span>
+        </div>`;
+
+      html += `</div>`;
+    }
+
+    html += '</div>';
+    return html;
+  }
+
+  scaleReviewImageClickAreas(imageId) {
+    const img = document.getElementById(imageId);
+    const marker = document.getElementById(`reviewMarker_${imageId}`);
+    const correctArea = document.getElementById(`reviewCorrectArea_${imageId}`);
+
+    if (!img) return;
+
+    let correctAnswers = [];
+    let userAnswer = [];
+    let isAnswered = false;
+
+    try {
+      correctAnswers = JSON.parse(img.dataset.correctAnswers || '[]');
+    } catch (e) {
+      console.error('Error parsing correctAnswers:', e);
+      correctAnswers = [];
+    }
+
+    try {
+      userAnswer = JSON.parse(img.dataset.userAnswer || '[]');
+    } catch (e) {
+      console.error('Error parsing userAnswer:', e);
+      userAnswer = [];
+    }
+
+    isAnswered = img.dataset.isAnswered === 'true';
+
+    const updateScale = () => {
+      if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+        setTimeout(updateScale, 50);
+        return;
+      }
+
+      const naturalWidth = img.naturalWidth;
+      const naturalHeight = img.naturalHeight;
+      const displayedWidth = img.clientWidth;
+      const displayedHeight = img.clientHeight;
+
+      // Calculate scale based on width
+      const scale = naturalWidth > 0 ? displayedWidth / naturalWidth : 1;
+
+      console.log('Image scaling:', {
+        naturalWidth,
+        naturalHeight,
+        displayedWidth,
+        displayedHeight,
+        scale
+      });
+
+      // Scale and position user's marker
+      if (isAnswered && userAnswer && userAnswer[0] && marker) {
+        const markerData = userAnswer[0];
+        marker.style.left = `${markerData.x * scale}px`;
+        marker.style.top = `${markerData.y * scale}px`;
+        marker.style.display = 'block';
+        console.log('Marker position:', {
+          original: markerData,
+          scaled: { x: markerData.x * scale, y: markerData.y * scale }
+        });
+      }
+
+      // Scale and position correct area
+      if (correctAnswers && correctAnswers[0] && correctArea) {
+        const areaData = correctAnswers[0];
+        correctArea.style.left = `${areaData.x * scale}px`;
+        correctArea.style.top = `${areaData.y * scale}px`;
+        correctArea.style.width = `${areaData.width * scale}px`;
+        correctArea.style.height = `${areaData.height * scale}px`;
+        correctArea.style.display = 'block';
+        console.log('Correct area:', {
+          original: areaData,
+          scaled: {
+            x: areaData.x * scale,
+            y: areaData.y * scale,
+            width: areaData.width * scale,
+            height: areaData.height * scale
+          }
+        });
+      }
+    };
+
+    img.onload = updateScale;
+    if (img.complete) {
+      updateScale();
+    }
+  }
+
+  showReviewTableOfContents() {
+    const modal = document.getElementById('reviewTableOfContentsModal');
+    const list = document.getElementById('reviewTocQuestionList');
+    if (!modal || !list) return;
+
+    list.innerHTML = '';
+
+    this.currentQuiz.questions.forEach((question, index) => {
+      const userAnswer = this.userAnswers[index];
+      const isAnswered = userAnswer && userAnswer.length > 0;
+      const isCorrect = isAnswered && this.checkAnswer(question, userAnswer);
+
+      // Skip correct questions if filter is active
+      if (this.reviewFilterActive && isCorrect) {
+        return;
+      }
+
+      const item = document.createElement('div');
+      item.className = `toc-item ${isCorrect ? 'correct' : 'incorrect'}`;
+      item.innerHTML = `
+        <span class="toc-number">${index + 1}.</span>
+        <span class="toc-status">${!isAnswered ? '⏸️' : (isCorrect ? '✅' : '❌')}</span>
+      `;
+      item.onclick = () => {
+        this.reviewCurrentQuestionIndex = index;
+        this.loadReviewQuestion();
+        this.hideReviewTableOfContents();
+      };
+      list.appendChild(item);
+    });
+
+    modal.style.display = 'flex';
+  }
+
+  hideReviewTableOfContents() {
+    const modal = document.getElementById('reviewTableOfContentsModal');
+    if (modal) {
+      modal.style.display = 'none';
+    }
   }
 
   restartCurrentQuiz() {
     this.isShowingResults = false;
-    this.startQuiz();
+    // Reload quiz data to get original unshuffled questions
+    this.loadQuizData(this.selectedLevel).then(() => {
+      if (this.quizData && this.quizData.quizzes) {
+        const quizId = this.currentQuiz.quizId;
+        const quiz = this.quizData.quizzes.find(q => q.quizId === quizId);
+        if (quiz) {
+          this.selectQuiz(quiz);
+        }
+      }
+    });
   }
 
   updateProgress() {
@@ -2715,13 +4347,15 @@ case 'passage_judgement':
         return userAnswer.toString();
         
       case 'statement_judgement':
-        // For statement judgement, userAnswer should be array of objects with statement and value
+        // For statement judgement, userAnswer should be array of objects with statement and answer
         if (Array.isArray(userAnswer)) {
+          // Handle both 'answers' and 'row answers' field names
+          const statements = question.answers || question["row answers"];
           return userAnswer.map(answer => {
             if (typeof answer === 'object' && answer.statement) {
-              const statement = question.statements.find(st => st.id === answer.statement);
+              const statement = statements ? statements.find(st => st.id === answer.statement) : null;
               const statementText = statement ? statement.text.substring(0, 50) + '...' : answer.statement;
-              const value = answer.value !== undefined ? (answer.value ? 'Đúng' : 'Sai') : 'N/A';
+              const value = answer.answer !== undefined ? (answer.answer ? 'Đúng' : 'Sai') : 'N/A';
               return `${statementText}: ${value}`;
             }
             return answer.toString();
@@ -2756,11 +4390,19 @@ case 'passage_judgement':
       case 'single_choice':
       case 'multiple_choice':
       case 'true_false':
-        if (question.correctAnswers && Array.isArray(question.correctAnswers)) {
-          return question.correctAnswers.map(answerId => {
-            const option = question.answers.find(opt => opt.id === answerId);
-            return option ? option.text : answerId;
-          }).join(', ');
+        if (question.correctAnswers) {
+          // Handle both string (for single_choice/true_false) and array (for multiple_choice)
+          const correctIds = Array.isArray(question.correctAnswers) 
+            ? question.correctAnswers 
+            : [question.correctAnswers];
+          // Handle both 'answers' and 'row answers' field names
+          const answers = question.answers || question["row answers"];
+          if (answers && Array.isArray(answers)) {
+            return correctIds.map(answerId => {
+              const option = answers.find(opt => opt.id === answerId);
+              return option ? option.text : answerId;
+            }).join(', ');
+          }
         }
         return 'N/A';
         
@@ -2774,8 +4416,8 @@ case 'passage_judgement':
         return question.answers.map(item => item.text).join(' → ');
         
       case 'matching':
-        if (question.correctPairs && Array.isArray(question.correctPairs)) {
-          return question.correctPairs.map(pair => {
+        if (question.correctAnswers && Array.isArray(question.correctAnswers)) {
+          return question.correctAnswers.map(pair => {
             const leftItem = question.leftItems.find(item => item.id === pair.left);
             const rightItem = question.rightItems.find(item => item.id === pair.right);
             return `${leftItem ? leftItem.text : pair.left} ↔ ${rightItem ? rightItem.text : pair.right}`;
@@ -2784,9 +4426,10 @@ case 'passage_judgement':
         return 'N/A';
         
       case 'statement_judgement':
-        if (question.statements && Array.isArray(question.statements)) {
-          return question.statements.map(st => 
-            `${st.text.substring(0, 50) + '...'}: ${st.correct ? 'Đúng' : 'Sai'}`
+        const statements = question.answers || question["row answers"];
+        if (statements && Array.isArray(statements)) {
+          return statements.map(st =>
+            `${st.text.substring(0, 50) + '...'}: ${st.correctAnswers ? 'Đúng' : 'Sai'}`
           ).join(', ');
         }
         return 'N/A';
@@ -2915,15 +4558,15 @@ case 'passage_judgement':
       return;
     }
 
-    // Auto-save current answer before jumping
-    this.autoSaveCurrentAnswer();
-    
+    // Do NOT auto-save when navigating - answers are already saved when user interacts
+    // this.autoSaveCurrentAnswer();
+
     // Update current question index
     this.currentQuestionIndex = questionIndex;
-    
+
     // Load the new question
     this.loadQuestion();
-    
+
     // Hide table of contents
     this.hideTableOfContents();
   }
@@ -2977,6 +4620,41 @@ window.handleRestartClick = function() {
   } else {
     console.error('quizManager not found');
   }
+};
+
+// Image zoom functionality
+window.zoomImage = function(src) {
+  // Create modal if it doesn't exist
+  let modal = document.getElementById('imageZoomModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'imageZoomModal';
+    modal.className = 'image-zoom-modal';
+    modal.innerHTML = `
+      <span class="image-zoom-close">&times;</span>
+      <img src="" alt="Zoomed image">
+    `;
+
+    // Close on click
+    modal.addEventListener('click', function(e) {
+      if (e.target === modal || e.target.classList.contains('image-zoom-close')) {
+        modal.classList.remove('active');
+      }
+    });
+
+    // Close on escape key
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' && modal.classList.contains('active')) {
+        modal.classList.remove('active');
+      }
+    });
+
+    document.body.appendChild(modal);
+  }
+
+  // Set image source and show modal
+  modal.querySelector('img').src = src;
+  modal.classList.add('active');
 };
 
 window.handleBackToResults = function() {

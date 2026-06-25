@@ -58,9 +58,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let confirmationCallback = null;
 
   // Load quiz data
-  async function loadQuizData() {
+  async function loadQuizData(level = null) {
     try {
-      const response = await fetch('data.json');
+      const dataFile = level ? `data${level}.json` : 'data1.json';
+      const response = await fetch(dataFile);
       quizData = await response.json();
     } catch (error) {
       console.error('Error loading quiz data:', error);
@@ -182,16 +183,17 @@ document.addEventListener('DOMContentLoaded', () => {
   // Level card clicks
   const levelCards = document.querySelectorAll('.level-card');
   levelCards.forEach(card => {
-    card.addEventListener('click', function() {
+    card.addEventListener('click', async function() {
       const level = this.dataset.level;
       const levelNames = {
         '1': 'Cơ bản',
-        '2': 'Trung cấp', 
+        '2': 'Trung cấp',
         '3': 'Nâng cao'
       };
-      
+
       selectedLevel = level;
-      showModal(`IC3 GS6 Level ${level} - ${levelNames[level]}`, 
+      await loadQuizData(level);
+      showModal(`IC3 GS6 Level ${level} - ${levelNames[level]}`,
                 `Chọn hoạt động cho Level ${level} - ${levelNames[level]}:`);
     });
   });
@@ -199,18 +201,19 @@ document.addEventListener('DOMContentLoaded', () => {
   // Level button clicks
   const levelButtons = document.querySelectorAll('.level-btn');
   levelButtons.forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const card = btn.closest('.level-card');
       const level = card.dataset.level;
       const levelNames = {
         '1': 'Cơ bản',
-        '2': 'Trung cấp', 
+        '2': 'Trung cấp',
         '3': 'Nâng cao'
       };
-      
+
       selectedLevel = level;
-      showModal(`IC3 GS6 Level ${level} - ${levelNames[level]}`, 
+      await loadQuizData(level);
+      showModal(`IC3 GS6 Level ${level} - ${levelNames[level]}`,
                 `Chọn hoạt động cho Level ${level} - ${levelNames[level]}:`);
     });
   });
@@ -569,10 +572,19 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Check if this is the last question and user is submitting the final quiz
     if (currentQuestionIndex === currentQuiz.questions.length - 1 && submitAnswer.textContent === 'Nộp bài') {
+      // Check if there are unanswered questions
+      const unansweredCount = userAnswers.filter(answer => !answer || answer.length === 0).length;
+      
+      let confirmationMessage = 'Bạn có chắc muốn nộp bài? Sau khi nộp bài, bạn sẽ không thể thay đổi câu trả lời.';
+      
+      if (unansweredCount > 0) {
+        confirmationMessage += `\n\n💡 Mẹo: Bạn còn ${unansweredCount} câu chưa làm. Bạn có thể bấm "Mục lục" để filter những câu chưa làm.`;
+      }
+      
       // Show confirmation modal before submitting final results
       const confirmed = await showConfirmation(
         'Xác nhận nộp bài',
-        'Bạn có chắc muốn nộp bài? Sau khi nộp bài, bạn sẽ không thể thay đổi câu trả lời.',
+        confirmationMessage,
         '📝',
         false
       );
@@ -718,12 +730,13 @@ document.addEventListener('DOMContentLoaded', () => {
           <p style="margin: 0; color: #374151;">
             ${percentage >= 80 ? '🌟 Xuất sắc! Bạn đã làm rất tốt.' : 
               percentage >= 60 ? '👍 Khá tốt! Hãy tiếp tục cố gắng.' : 
+              percentage <= 20 ? '😡 Quá ngu! Lo ôn kĩ rồi hãy làm lại' : 
               '💪 Cần cố gắng nhiều hơn! Hãy ôn tập lại kiến thức.'}
           </p>
         </div>
         
         <div style="display: flex; gap: 1rem; justify-content: center;">
-          <button onclick="showReview()" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; border: none; padding: 12px 24px; border-radius: 12px; cursor: pointer; font-weight: 600; transition: all 0.3s ease; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">
+          <button onclick="window.quizManager.showReview()" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; border: none; padding: 12px 24px; border-radius: 12px; cursor: pointer; font-weight: 600; transition: all 0.3s ease; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">
             👁️ Xem lại
           </button>
           <button onclick="restartCurrentQuiz()" style="background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: white; border: none; padding: 12px 24px; border-radius: 12px; cursor: pointer; font-weight: 600; transition: all 0.3s ease; box-shadow: 0 4px 14px rgba(59, 130, 246, 0.3);">

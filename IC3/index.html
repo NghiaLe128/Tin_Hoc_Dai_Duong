@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <!-- Login Page -->
+  <!-- Login Page -->`
   <div class="container" id="loginPage">
     <h1>Đăng nhập</h1>
     <form id="loginForm">
@@ -39,7 +39,10 @@
         <h2 id="welcomeMessage">Chào mừng!</h2>
         <p id="userDetails"></p>
       </div>
-      <button id="logoutBtn" class="logout-btn">Đăng xuất</button>
+      <div class="header-buttons">
+        <button id="leaderboardBtn" class="leaderboard-btn">🏆 Bảng xếp hạng</button>
+        <button id="logoutBtn" class="logout-btn">Đăng xuất</button>
+      </div>
     </div>
     
     <div class="levels-section">
@@ -254,6 +257,11 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Review Interface Container -->
+  <div id="reviewContainer">
+    <!-- Review interface will be dynamically loaded here -->
   </div>
 
   <script src="auth.js"></script>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Xem lại bài làm - IC3 GS6</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="reviewContainer" style="display: none;">
+        <div class="quiz-container">
+            <div class="quiz-header">
+                <div class="quiz-info">
+                    <h3 id="reviewQuizTitle">Xem lại bài làm</h3>
+                </div>
+                <div class="quiz-progress">
+                    <span id="reviewQuestionCounter">Câu 1/10</span>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="reviewProgressFill"></div>
+                    </div>
+                </div>
+                <div class="quiz-header-buttons">
+                    <button class="quit-btn" id="reviewQuitBtn" title="Thoát">Thoát</button>
+                </div>
+            </div>
+
+            <div class="quiz-content">
+                <div class="quiz-toc-wrapper">
+                    <button class="toc-btn toc-btn-card" id="reviewTableOfContentsBtn" title="Mục lục">📋 Mục lục</button>
+                </div>
+                <div class="quiz-main">
+                    <div class="question-container" id="reviewQuestionContainer">
+                        <!-- Question will be dynamically loaded here -->
+                    </div>
+                </div>
+
+                <div class="quiz-actions">
+                    <button class="prev-btn" id="reviewPrevQuestion">Lùi</button>
+                    <button class="next-btn" id="reviewNextQuestion">Tiếp theo</button>
+                    <button class="restart-btn" id="reviewRestartBtn">Làm lại</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table of Contents Modal for Review -->
+        <div class="modal-overlay" id="reviewTableOfContentsModal" style="display: none;">
+            <div class="modal-container toc-modal">
+                <div class="modal-header">
+                    <h3>📋 Mục lục câu hỏi</h3>
+                    <button class="close-btn" id="reviewCloseTableOfContents">&times;</button>
+                </div>
+                <div class="modal-content">
+                    <div class="toc-stats-container">
+                        <div class="toc-stat-card">
+                            <div class="toc-stat-icon">📊</div>
+                            <div class="toc-stat-info">
+                                <span class="toc-stat-label">Tổng số câu</span>
+                                <span class="toc-stat-value" id="reviewTocTotalQuestions">0</span>
+                            </div>
+                        </div>
+                        <div class="toc-stat-card correct">
+                            <div class="toc-stat-icon">✅</div>
+                            <div class="toc-stat-info">
+                                <span class="toc-stat-label">Đúng</span>
+                                <span class="toc-stat-value" id="reviewTocCorrectCount">0</span>
+                            </div>
+                        </div>
+                        <div class="toc-stat-card incorrect">
+                            <div class="toc-stat-icon">❌</div>
+                            <div class="toc-stat-info">
+                                <span class="toc-stat-label">Sai</span>
+                                <span class="toc-stat-value" id="reviewTocIncorrectCount">0</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="toc-filter-section">
+                        <label class="toc-filter-checkbox" for="reviewTocFilterIncorrect">
+                            <input type="checkbox" id="reviewTocFilterIncorrect">
+                            <span class="checkbox-custom"></span>
+                            <span class="filter-content">
+                                <span class="filter-icon">❌</span>
+                                <span class="filter-text">
+                                    <span class="text-unchecked">Chỉ hiện câu sai</span>
+                                    <span class="text-checked">Hiện tất cả câu hỏi</span>
+                                </span>
+                                <span class="filter-badge" id="reviewTocIncorrectBadge">0</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="toc-list" id="reviewTocQuestionList">
+                        <!-- Question list will be dynamically added here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="quiz.js"></script>
+</body>
+</html>

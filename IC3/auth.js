@@ -6,9 +6,10 @@ class AuthManager {
     this.loginPage = document.getElementById('loginPage');
     this.homePage = document.getElementById('homePage');
     this.logoutBtn = document.getElementById('logoutBtn');
+    this.leaderboardBtn = document.getElementById('leaderboardBtn');
     this.welcomeMessage = document.getElementById('welcomeMessage');
     this.userDetails = document.getElementById('userDetails');
-    
+
     this.init();
   }
 
@@ -22,6 +23,11 @@ class AuthManager {
     // Logout functionality
     this.logoutBtn.addEventListener('click', () => {
       this.handleLogout();
+    });
+
+    // Leaderboard functionality
+    this.leaderboardBtn.addEventListener('click', () => {
+      this.handleLeaderboard();
     });
 
     // Check if user is already logged in on page load
@@ -50,6 +56,10 @@ class AuthManager {
   handleLogout() {
     localStorage.removeItem('userData');
     this.showLoginPage();
+  }
+
+  handleLeaderboard() {
+    window.open('leaderboard.html', '_blank');
   }
 
   showHomePage(userData) {

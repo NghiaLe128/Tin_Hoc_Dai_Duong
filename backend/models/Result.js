@@ -5,7 +5,10 @@ const resultSchema = new mongoose.Schema({
   typeExam: { type: String, enum: ['TRAINING', 'TESTING', 'PRACTICE'] },
   class: String,
   school: String,
+  ic3Level: Number,
+  level: Number,
   score: Number,
+  time: String,
   answers: Array,
   createdAt: {
     type: Date,
