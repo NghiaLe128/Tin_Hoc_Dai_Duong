@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: ic3-backend
+    env: node
+    buildCommand: cd IC3/backend && npm install
+    startCommand: cd IC3/backend && node server.js
+    envVars:
+      - key: MONGO_URI
+        sync: false
