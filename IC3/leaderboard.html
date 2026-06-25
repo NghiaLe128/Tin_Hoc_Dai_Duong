@@ -532,7 +532,7 @@
             document.getElementById('loadingBody').style.display = 'table-row-group';
 
             try {
-                const response = await fetch('http://localhost:3000/api/results');
+                const response = await fetch('https://thdd.onrender.com/api/results');
                 const results = await response.json();
 
                 // Map backend data to frontend format

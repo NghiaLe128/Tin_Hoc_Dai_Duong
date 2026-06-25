@@ -19,7 +19,7 @@
             "id": "q1",
             "type": "single_choice",
             "question": "Trong hình ảnh sau đây, thông tin nào là thông tin hệ thống (system information) để xác định số kiểu máy (model number) của PC?",
-            "image": "image/lv3/ot1_2.png",
+            "image": "https://thdd.onrender.com/images/ot1_2.png",
             "answers": [
             {
             "id": "A",
@@ -889,7 +889,7 @@
             "id": "q30",
             "type": "image_click",
             "question": "Bạn cần tìm ra phiên bản Windows mà máy tính của bạn đang chạy. Bạn nên thực hiện hành động này ở khu vực nào của cửa sổ Cài đặt (setting)? (Để trả lời, hãy nhấp chuột vào biểu tượng phù hợp trong hình sau đây)",
-            "image": "image/lv3/ot1_1.jpg",
+            "image": "https://thdd.onrender.com/images/ot1_1.jpg",
             "explanation": "",
             "correctAnswers": [
     {"x": 80, "y": 135, "width": 230, "height": 100}
@@ -1340,7 +1340,7 @@
             "id": "q3",
             "type": "single_choice",
             "question": "Bạn tùy chỉnh phần cài đặt Google Chrome của mình. Bạn không hài lòng với một số thay đổi. Bạn cần trả Google Chrome về trạng thái mặc định bằng cách chỉ sử dụng một lệnh trên menu Settings như hiển thị trong hình. Bạn nên chọn lệnh nào?",
-            "image": "image/lv3/ot2_1.png",
+            "image": "https://thdd.onrender.com/images/ot2_1.png",
             "answers": [
             {
             "id": "A",
@@ -2667,7 +2667,7 @@
             "id": "q1",
             "type": "single_choice",
             "question": "Khi tạo một tờ rơi quảng cáo doanh nghiệp, Natasha đã tìm thấy hình ảnh này trên creativecommons.org. Tại sao cô ấy không được phép sử dụng hình ảnh cho dự án của mình?",
-            "image": "image/lv3/ot3_1.webp",
+            "image": "https://thdd.onrender.com/images/ot3_1.webp",
             "answers": [
             {
             "id": "A",
@@ -3130,22 +3130,22 @@
             {
             "id": "R1",
             "text": null,
-            "image": "image/lv3/ot3_2.png"
+            "image": "https://thdd.onrender.com/images/ot3_2.png"
             },
             {
             "id": "R2",
             "text": null,
-            "image": "image/lv3/ot3_5.png"
+            "image": "https://thdd.onrender.com/images/ot3_5.png"
             },
             {
             "id": "R3",
             "text": null,
-            "image": "image/lv3/ot3_3.png"
+            "image": "https://thdd.onrender.com/images/ot3_3.png"
             },
             {
             "id": "R4",
             "text": null,
-            "image": "image/lv3/ot3_4.png"
+            "image": "https://thdd.onrender.com/images/ot3_4.png"
             }
             ],
             "explanation": "",
@@ -3762,22 +3762,22 @@
             {
             "id": "R1",
             "text": null,
-            "image": "image/lv3/ot3_3.png"
+            "image": "https://thdd.onrender.com/images/ot3_3.png"
             },
             {
             "id": "R2",
             "text": null,
-            "image": "image/lv3/ot3_5.png"
+            "image": "https://thdd.onrender.com/images/ot3_5.png"
             },
             {
             "id": "R3",
             "text": null,
-            "image": "image/lv3/ot3_4.png"
+            "image": "https://thdd.onrender.com/images/ot3_4.png"
             },
             {
             "id": "R4",
             "text": null,
-            "image": "image/lv3/ot3_6.png"
+            "image": "https://thdd.onrender.com/images/ot3_6.png"
             }
             ],
             "explanation": "",

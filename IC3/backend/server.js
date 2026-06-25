@@ -8,6 +8,9 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// serve static images
+app.use('/images', express.static('images'));
+
 // routes
 const resultRoutes = require("./routes/resultRoutes");
 app.use("/api/results", resultRoutes);

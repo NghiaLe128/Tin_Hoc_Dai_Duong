@@ -2944,7 +2944,7 @@ case 'passage_judgement':
         answers: answers
       };
 
-      const response = await fetch('http://localhost:3000/api/results/submit', {
+      const response = await fetch('https://thdd.onrender.com/api/results/submit', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
